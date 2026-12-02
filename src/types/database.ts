@@ -7,6 +7,8 @@ export type VerificationStatus = 'pending' | 'verified' | 'rejected'
 
 export type BatchStatus = 'active' | 'depleted' | 'expired'
 export type PaymentMethod = 'cash' | 'bkash' | 'nagad' | 'card' | 'due'
+export type RiskActionType = 'markdown_queued' | 'donation_queued' | 'discarded_expired'
+export type RiskActionStatus = 'queued' | 'published' | 'completed' | 'cancelled'
 
 export interface Profile {
   id: string
@@ -113,5 +115,20 @@ export interface SalesTransaction {
   payment_method: PaymentMethod
   customer_note: string | null
   sold_by: string
+  created_at: string
+}
+
+export interface BatchRiskAction {
+  id: string
+  shop_id: string
+  batch_id: string
+  product_id: string
+  action_type: RiskActionType
+  recommended_discount_pct: number | null
+  suggested_price: number | null
+  quantity_flagged: number
+  status: RiskActionStatus
+  notes: string | null
+  created_by: string
   created_at: string
 }

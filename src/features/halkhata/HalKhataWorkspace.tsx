@@ -1,7 +1,16 @@
-import { BookOpen, Loader2, Package, Settings, ShoppingCart } from 'lucide-react'
+import { AlertTriangle, BookOpen, Loader2, Package, Settings, ShoppingCart } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
-import type { Category, InventoryBatch, Product, SalesTransaction, Shop } from '../../types/database'
+import type {
+  BatchRiskAction,
+  Category,
+  InventoryBatch,
+  Product,
+  SalesTransaction,
+  Shop,
+} from '../../types/database'
+import { ExpiryRiskRadarPanel } from '../expiry-risk/ExpiryRiskRadarPanel'
+import { assessBatchesRisk } from '../expiry-risk/riskPredictionEngine'
 import { LedgerSummaryCards, type SummaryCardKey } from './LedgerSummaryCards'
 import { ProductsAndBatchesPanel } from './ProductsAndBatchesPanel'
 import { QuickSalePanel } from './QuickSalePanel'
@@ -11,6 +20,7 @@ import { SummaryDetailDrawer } from './SummaryDetailDrawer'
 interface HalKhataWorkspaceProps {
   shop: Shop
   settingsSlot: React.ReactNode
+  onShopUpdated: () => Promise<void>
 }
 
 interface HalKhataSnapshot {
@@ -18,16 +28,17 @@ interface HalKhataSnapshot {
   products: Product[]
   batches: InventoryBatch[]
   sales: SalesTransaction[]
+  riskActions: BatchRiskAction[]
   error: string | null
 }
 
 async function loadHalKhataSnapshot(shopId: string): Promise<HalKhataSnapshot> {
   const client = supabase
   if (!client) {
-    return { categories: [], products: [], batches: [], sales: [], error: null }
+    return { categories: [], products: [], batches: [], sales: [], riskActions: [], error: null }
   }
 
-  const [catRes, prodRes, batchRes, salesRes] = await Promise.all([
+  const [catRes, prodRes, batchRes, salesRes, riskRes] = await Promise.all([
     client.from('categories').select('*').order('name', { ascending: true }),
     client.from('products').select('*').eq('shop_id', shopId).order('name', { ascending: true }),
     client
@@ -40,7 +51,13 @@ async function loadHalKhataSnapshot(shopId: string): Promise<HalKhataSnapshot> {
       .select('*')
       .eq('shop_id', shopId)
       .order('created_at', { ascending: false })
-      .limit(50),
+      .limit(500),
+    client
+      .from('batch_risk_actions')
+      .select('*')
+      .eq('shop_id', shopId)
+      .order('created_at', { ascending: false })
+      .limit(100),
   ])
 
   const error =
@@ -48,6 +65,7 @@ async function loadHalKhataSnapshot(shopId: string): Promise<HalKhataSnapshot> {
     prodRes.error?.message ??
     batchRes.error?.message ??
     salesRes.error?.message ??
+    riskRes.error?.message ??
     null
 
   return {
@@ -55,22 +73,28 @@ async function loadHalKhataSnapshot(shopId: string): Promise<HalKhataSnapshot> {
     products: (prodRes.data as Product[] | null) ?? [],
     batches: (batchRes.data as InventoryBatch[] | null) ?? [],
     sales: (salesRes.data as SalesTransaction[] | null) ?? [],
+    riskActions: (riskRes.data as BatchRiskAction[] | null) ?? [],
     error,
   }
 }
 
-type HalKhataTab = 'stock' | 'sale' | 'ledger' | 'settings'
+type HalKhataTab = 'stock' | 'sale' | 'risk' | 'ledger' | 'settings'
 
 /**
- * Main mobile-first Digital Hal-Khata workspace for shopkeepers.
+ * Main mobile-first Shopkeeper workspace combining Digital Hal-Khata and Expiry & AI Risk Radar.
  */
-export function HalKhataWorkspace({ shop, settingsSlot }: HalKhataWorkspaceProps) {
+export function HalKhataWorkspace({
+  shop,
+  settingsSlot,
+  onShopUpdated,
+}: HalKhataWorkspaceProps) {
   const [activeTab, setActiveTab] = useState<HalKhataTab>('stock')
   const [activeDetail, setActiveDetail] = useState<SummaryCardKey | null>(null)
   const [categories, setCategories] = useState<Category[]>([])
   const [products, setProducts] = useState<Product[]>([])
   const [batches, setBatches] = useState<InventoryBatch[]>([])
   const [sales, setSales] = useState<SalesTransaction[]>([])
+  const [riskActions, setRiskActions] = useState<BatchRiskAction[]>([])
   const [loadedShopId, setLoadedShopId] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
 
@@ -79,6 +103,7 @@ export function HalKhataWorkspace({ shop, settingsSlot }: HalKhataWorkspaceProps
     setProducts(snapshot.products)
     setBatches(snapshot.batches)
     setSales(snapshot.sales)
+    setRiskActions(snapshot.riskActions)
     setLoadError(snapshot.error)
     setLoadedShopId(shopId)
   }, [])
@@ -106,7 +131,7 @@ export function HalKhataWorkspace({ shop, settingsSlot }: HalKhataWorkspaceProps
     return (
       <div className="flex min-h-[30vh] items-center justify-center text-sm text-slate-600">
         <Loader2 className="mr-2 h-5 w-5 animate-spin text-emerald-600" />
-        Loading Digital Hal-Khata...
+        Loading Digital Hal-Khata &amp; Risk Radar...
       </div>
     )
   }
@@ -115,9 +140,31 @@ export function HalKhataWorkspace({ shop, settingsSlot }: HalKhataWorkspaceProps
     setActiveDetail((prev) => (prev === key ? null : key))
   }
 
-  const tabs: { id: HalKhataTab; label: string; icon: typeof Package }[] = [
+  const atRiskAssessments = assessBatchesRisk({
+    batches,
+    products,
+    categories,
+    sales,
+    criticalThresholdDays: shop.critical_threshold_days,
+    warningThresholdDays: shop.warning_threshold_days,
+  }).filter((a) => a.riskLevel !== 'Low Risk')
+
+  const riskAlertCount = atRiskAssessments.length
+
+  const tabs: {
+    id: HalKhataTab
+    label: string
+    icon: typeof Package
+    badgeCount?: number
+  }[] = [
     { id: 'stock', label: `Stock & Batches (${batches.length})`, icon: Package },
     { id: 'sale', label: 'Quick Sale', icon: ShoppingCart },
+    {
+      id: 'risk',
+      label: 'Expiry & AI Risk Radar',
+      icon: AlertTriangle,
+      badgeCount: riskAlertCount,
+    },
     { id: 'ledger', label: `Sales Ledger (${sales.length})`, icon: BookOpen },
     { id: 'settings', label: 'Shop Settings', icon: Settings },
   ]
@@ -167,7 +214,18 @@ export function HalKhataWorkspace({ shop, settingsSlot }: HalKhataWorkspaceProps
               }`}
             >
               <Icon className="h-4 w-4" />
-              {tab.label}
+              <span>{tab.label}</span>
+              {typeof tab.badgeCount === 'number' && tab.badgeCount > 0 && (
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                    isSelected
+                      ? 'bg-white text-emerald-700'
+                      : 'bg-amber-100 text-amber-900'
+                  }`}
+                >
+                  {tab.badgeCount}
+                </span>
+              )}
             </button>
           )
         })}
@@ -192,8 +250,21 @@ export function HalKhataWorkspace({ shop, settingsSlot }: HalKhataWorkspaceProps
         />
       )}
 
+      {activeTab === 'risk' && (
+        <ExpiryRiskRadarPanel
+          shop={shop}
+          categories={categories}
+          products={products}
+          batches={batches}
+          sales={sales}
+          riskActions={riskActions}
+          onDataChanged={refreshData}
+          onShopUpdated={onShopUpdated}
+        />
+      )}
+
       {activeTab === 'ledger' && (
-        <RecentSalesLedger sales={sales} products={products} batches={batches} />
+        <RecentSalesLedger sales={sales.slice(0, 50)} products={products} batches={batches} />
       )}
 
       {activeTab === 'settings' && settingsSlot}

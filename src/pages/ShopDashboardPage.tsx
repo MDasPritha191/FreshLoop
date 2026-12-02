@@ -1,123 +1,11 @@
-import { AlertTriangle, CheckCircle2, Clock, Loader2, Save, Store } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { AlertTriangle, Store } from 'lucide-react'
 import { useAuth } from '../context/useAuth'
+import { ThresholdSettingsCard } from '../features/expiry-risk/ThresholdSettingsCard'
 import { HalKhataWorkspace } from '../features/halkhata/HalKhataWorkspace'
 import { ShopOnboarding } from '../features/shop/ShopOnboarding'
-import { supabase } from '../lib/supabase'
-import type { Shop } from '../types/database'
-
-interface ShopThresholdFormProps {
-  shop: Shop
-  onSaved: () => Promise<void>
-}
-
-function ShopThresholdForm({ shop, onSaved }: ShopThresholdFormProps) {
-  const [criticalDays, setCriticalDays] = useState(shop.critical_threshold_days)
-  const [warningDays, setWarningDays] = useState(shop.warning_threshold_days)
-  const [saving, setSaving] = useState(false)
-  const [saveMessage, setSaveMessage] = useState<string | null>(null)
-  const [saveError, setSaveError] = useState<string | null>(null)
-
-  const handleUpdateThresholds = async (e: FormEvent) => {
-    e.preventDefault()
-    if (!supabase) return
-
-    setSaveMessage(null)
-    setSaveError(null)
-
-    if (warningDays < criticalDays) {
-      setSaveError('Warning threshold must be greater than or equal to critical threshold.')
-      return
-    }
-
-    setSaving(true)
-    try {
-      const { error } = await supabase
-        .from('shops')
-        .update({
-          critical_threshold_days: criticalDays,
-          warning_threshold_days: warningDays,
-        })
-        .eq('id', shop.id)
-
-      if (error) {
-        setSaveError(error.message)
-      } else {
-        setSaveMessage('Expiry reminder thresholds saved to PostgreSQL.')
-        await onSaved()
-      }
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <form
-      onSubmit={handleUpdateThresholds}
-      className="max-w-xl rounded-2xl border border-slate-200 bg-white p-6 shadow-xs"
-    >
-      <div className="flex items-center gap-2">
-        <Clock className="h-5 w-5 text-emerald-700" />
-        <h2 className="text-lg font-semibold text-slate-900">Expiry Reminder Thresholds</h2>
-      </div>
-      <p className="mt-1 text-xs text-slate-500">
-        These thresholds trigger inventory alerts only and are not food-safety guarantees. Physical
-        inspection is always required, and expired items are never listable or sellable.
-      </p>
-
-      <div className="mt-4 grid gap-4 sm:grid-cols-2">
-        <div>
-          <label htmlFor="editCritical" className="block text-sm font-medium text-slate-700">
-            Critical Alert (days)
-          </label>
-          <input
-            id="editCritical"
-            type="number"
-            min={0}
-            max={30}
-            value={criticalDays}
-            onChange={(e) => setCriticalDays(Number(e.target.value))}
-            className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-          />
-        </div>
-        <div>
-          <label htmlFor="editWarning" className="block text-sm font-medium text-slate-700">
-            Warning Alert (days)
-          </label>
-          <input
-            id="editWarning"
-            type="number"
-            min={0}
-            max={60}
-            value={warningDays}
-            onChange={(e) => setWarningDays(Number(e.target.value))}
-            className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-          />
-        </div>
-      </div>
-
-      {saveError && <p className="mt-3 text-sm text-rose-700">{saveError}</p>}
-      {saveMessage && (
-        <p className="mt-3 flex items-center gap-1.5 text-sm text-emerald-700">
-          <CheckCircle2 className="h-4 w-4" />
-          {saveMessage}
-        </p>
-      )}
-
-      <button
-        type="submit"
-        disabled={saving}
-        className="mt-4 inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
-      >
-        {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-        Save Thresholds
-      </button>
-    </form>
-  )
-}
 
 /**
- * Shopkeeper Dashboard: handles initial shop creation and the live Digital Hal-Khata workspace.
+ * Shopkeeper Dashboard: handles initial shop creation and the live Digital Hal-Khata + Risk Radar workspace.
  */
 export function ShopDashboardPage() {
   const { profile, shopMembership, refreshAccountData } = useAuth()
@@ -176,8 +64,9 @@ export function ShopDashboardPage() {
 
       <HalKhataWorkspace
         shop={shop}
+        onShopUpdated={refreshAccountData}
         settingsSlot={
-          <ShopThresholdForm
+          <ThresholdSettingsCard
             key={`${shop.id}-${shop.critical_threshold_days}-${shop.warning_threshold_days}`}
             shop={shop}
             onSaved={refreshAccountData}
