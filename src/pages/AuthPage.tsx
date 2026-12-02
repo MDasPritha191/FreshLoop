@@ -8,7 +8,7 @@ import { getDefaultRouteForRole } from '../lib/roleRoutes'
 /**
  * Sign In / Registration route. Redirects authenticated users to their role dashboard.
  */
-export function AuthPage() {
+export function AuthPage({ initialMode = 'signin' }: { initialMode?: 'signin' | 'signup' }) {
   const { loading, user, profile, authError, refreshAccountData, signOut } = useAuth()
 
   if (loading) {
@@ -70,7 +70,7 @@ export function AuthPage() {
   return (
     <div className="py-2">
       <SupabaseConfigBanner />
-      <AuthForm />
+      <AuthForm key={initialMode} initialMode={initialMode} />
     </div>
   )
 }

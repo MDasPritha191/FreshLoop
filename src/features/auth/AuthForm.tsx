@@ -33,9 +33,9 @@ const ROLE_OPTIONS: {
  * Handles Supabase Email/Password Sign In and public Sign Up.
  * Admin role is intentionally excluded from public registration.
  */
-export function AuthForm() {
+export function AuthForm({ initialMode = 'signin' }: { initialMode?: 'signin' | 'signup' }) {
   const { isConfigured, signIn, signUp } = useAuth()
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin')
+  const [mode, setMode] = useState<'signin' | 'signup'>(initialMode)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [fullName, setFullName] = useState('')

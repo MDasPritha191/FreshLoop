@@ -2,7 +2,7 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { ProtectedRoute } from './components/auth/ProtectedRoute'
 import { Layout } from './components/layout/Layout'
 import { AuthProvider } from './context/AuthContext'
-import { AdminPage } from './pages/AdminPage'
+import { AdminDashboardPage } from './pages/AdminDashboardPage'
 import { AuthPage } from './pages/AuthPage'
 import { CustomerDashboardPage } from './pages/CustomerDashboardPage'
 import { DonationOfferDetailPage } from './pages/DonationOfferDetailPage'
@@ -22,8 +22,11 @@ export default function App() {
           <Routes>
             <Route path="/" element={<HomePage />} />
             <Route path="/auth" element={<AuthPage />} />
+            <Route path="/login" element={<AuthPage initialMode="signin" />} />
+            <Route path="/signup" element={<AuthPage initialMode="signup" />} />
             <Route path="/marketplace" element={<CustomerDashboardPage />} />
             <Route path="/redistribution" element={<RedistributionPage />} />
+            <Route path="/food-bank" element={<RedistributionPage />} />
             <Route
               path="/redistribution/offer/:offerId"
               element={
@@ -44,7 +47,7 @@ export default function App() {
               path="/admin"
               element={
                 <ProtectedRoute allowedRoles={['admin']}>
-                  <AdminPage />
+                  <AdminDashboardPage />
                 </ProtectedRoute>
               }
             />

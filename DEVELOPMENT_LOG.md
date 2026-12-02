@@ -1,7 +1,7 @@
 # FreshLoop — Development Log
 
 **Project:** FreshLoop (Aethermind 2026)  
-**Stack:** React, TypeScript, Vite, Tailwind CSS, Supabase PostgreSQL, Supabase Auth, GitHub
+**Stack:** React, TypeScript, Vite, Tailwind CSS, Supabase PostgreSQL, Supabase Auth, GitHub, Vercel
 
 ---
 
@@ -12,21 +12,25 @@
   - Stage 3 — Module 1: Digital Hal-Khata (Verified & Pushed at `8556ab6`)
   - Stage 4 — Module 2: Expiry Monitoring & AI Risk Prediction (Verified & Pushed at `428418d`)
   - Stage 5 — Module 3: Smart Discount Marketplace (Verified & Pushed at `6f4f7f9`)
-  - Stage 6 — Module 4: Food Redistribution & Stock Refinements (`006`–`009` SQL migrations, `ShopDonationsPanel`, `FoodBankPortal`, dedicated `/redistribution/offer/:offerId` page, partial approvals/collections, shared batch pool sync, and unique active listing/offer enforcement tested and verified in Supabase and the browser)
-- **Active Stage:** Stage 7 — Module 5: Honest Impact Analytics, Mobile Polish & Vercel Deployment Readiness (Up Next)
+  - Stage 6 — Module 4: Food Redistribution & Stock Refinements (Verified & Pushed at `dbc8143`)
+  - Stage 7 — Module 5: Honest Impact Analytics, Mobile Polish & Vercel Deployment Readiness (Built & TypeScript/Lint verified)
+- **Project Status:** Feature-complete across all 5 core modules and ready for browser QA + Vercel deployment.
 
 ---
 
 ## Completed Features
 
-### Stage 0–5
-- Architecture, Foundation, Auth/Org Roles + RLS, Digital Hal-Khata, Expiry Monitoring & AI Risk Prediction, and Smart Discount Marketplace all implemented, verified, and pushed to `origin main`.
+### Stage 0–6
+- Foundation, Auth/Org Roles + RLS, Digital Hal-Khata, Expiry Monitoring & AI Risk Prediction, Smart Discount Marketplace, and Food Redistribution (with partial claims, shared batch pool sync, dedicated offer page, and unique active listing/offer rules) all implemented, verified, and pushed.
 
-### Stage 6 — Module 4: Food Redistribution & Stock Refinements (Tested & Verified)
-- Executed [supabase/migrations/006_stage6_food_redistribution.sql](supabase/migrations/006_stage6_food_redistribution.sql), [supabase/migrations/007_stage6_partial_donations_and_remaining.sql](supabase/migrations/007_stage6_partial_donations_and_remaining.sql), [supabase/migrations/008_stage6_shared_pool_sync.sql](supabase/migrations/008_stage6_shared_pool_sync.sql), and [supabase/migrations/009_stage6_unique_active_listing_and_offer.sql](supabase/migrations/009_stage6_unique_active_listing_and_offer.sql):
-  - `donation_offers` & `donation_claims` tables with `validate_donation_offer()` hard safety lock, auto-generated `DON-YYYYMMDD-XXX` claim codes, shared batch depletion/expiry auto-sync, and partial unique indexes enforcing 1 active deal / 1 open donation offer per batch.
-  - Four atomic PostgreSQL RPCs supporting partial approvals and partial collections: `request_donation_claim`, `approve_donation_claim`, `confirm_donation_collection`, and `cancel_donation_claim`.
-- Built and verified [ShopDonationsPanel.tsx](file:///e:/freshloop/src/features/donations/ShopDonationsPanel.tsx), [FoodBankPortal.tsx](file:///e:/freshloop/src/features/donations/FoodBankPortal.tsx), [DonationOfferDetailView.tsx](file:///e:/freshloop/src/features/donations/DonationOfferDetailView.tsx), [DonationOfferDetailPage.tsx](file:///e:/freshloop/src/pages/DonationOfferDetailPage.tsx), [FoodBankDashboardPage.tsx](file:///e:/freshloop/src/pages/FoodBankDashboardPage.tsx), and [RedistributionPage.tsx](file:///e:/freshloop/src/pages/RedistributionPage.tsx).
+### Stage 7 — Module 5: Honest Impact Analytics, Polish & Vercel Readiness
+- Built [impactAnalytics.ts](file:///e:/freshloop/src/features/analytics/impactAnalytics.ts):
+  - **Section A — Verified Actuals:** Confirmed `picked_up` discount rescues & customer `৳` savings, confirmed `collected` food bank donations & retail value, regular Hal-Khata sales (`৳`), and logged expired write-offs (`discarded_expired`).
+  - **Section B — Estimated Waste Prevented (`kg`):** Unit/pack-size-aware conservative weight projection derived solely from completed pickups and verified collections, plus channel outcome comparison bars.
+- Built [ImpactSummaryView.tsx](file:///e:/freshloop/src/features/analytics/ImpactSummaryView.tsx) and [ShopImpactPanel.tsx](file:///e:/freshloop/src/features/analytics/ShopImpactPanel.tsx), wired into [HalKhataWorkspace.tsx](file:///e:/freshloop/src/features/halkhata/HalKhataWorkspace.tsx) (**Impact Analytics** tab).
+- Updated [AdminDashboard.tsx](file:///e:/freshloop/src/features/admin/AdminDashboard.tsx), [AdminDashboardPage.tsx](file:///e:/freshloop/src/pages/AdminDashboardPage.tsx), and [AdminPage.tsx](file:///e:/freshloop/src/pages/AdminPage.tsx) with platform-wide **SDG 12.3 & SDG 2.1 Impact Overview**.
+- Polished [HomePage.tsx](file:///e:/freshloop/src/pages/HomePage.tsx), [AuthForm.tsx](file:///e:/freshloop/src/features/auth/AuthForm.tsx), [AuthPage.tsx](file:///e:/freshloop/src/pages/AuthPage.tsx), [App.tsx](file:///e:/freshloop/src/App.tsx) (`/login`, `/signup`, `/food-bank` aliases), [Layout.tsx](file:///e:/freshloop/src/components/layout/Layout.tsx), and [Navbar.tsx](file:///e:/freshloop/src/components/layout/Navbar.tsx) for 375px mobile viewports.
+- Added [vercel.json](file:///e:/freshloop/vercel.json) SPA rewrite configuration and updated [README.md](file:///e:/freshloop/README.md).
 
 ---
 
@@ -37,5 +41,5 @@
 ---
 
 ## Next Steps
-1. Build **Stage 7 — Module 5: Honest Impact Analytics, Mobile Polish & Vercel Readiness** (`impactAnalytics.ts`, `ShopImpactPanel.tsx`, Admin SDG 12.3 & SDG 2.1 overview, `HomePage.tsx` polish, 375px audit, `vercel.json`, `README.md`).
-2. Run final `npm run build` and `npm run lint`, push to `origin main`, and deploy to Vercel.
+1. Perform final browser QA across Desktop and Mobile (375px) viewports for all 4 roles.
+2. Deploy to Vercel with `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` configured in Vercel Environment Variables, and update Supabase Authentication **Site URL / Redirect URLs** to the live Vercel URL.

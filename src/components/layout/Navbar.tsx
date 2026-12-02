@@ -63,8 +63,8 @@ export function Navbar() {
         <div className="hidden items-center gap-3 md:flex">
           {user && profile ? (
             <>
-              <div className="text-right text-xs">
-                <p className="font-semibold text-slate-900">
+              <div className="max-w-[180px] text-right text-xs">
+                <p className="truncate font-semibold text-slate-900">
                   {profile.full_name || profile.email}
                 </p>
                 <p className="text-slate-500 capitalize">{profile.role.replace('_', ' ')}</p>
@@ -116,9 +116,9 @@ export function Navbar() {
             )}
 
             {user && profile ? (
-              <div className="mt-2 flex items-center justify-between border-t border-slate-100 pt-3">
-                <div className="text-xs">
-                  <p className="font-semibold text-slate-900">
+              <div className="mt-2 flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                <div className="min-w-0 text-xs">
+                  <p className="truncate font-semibold text-slate-900">
                     {profile.full_name || profile.email}
                   </p>
                   <p className="text-slate-500 capitalize">{profile.role.replace('_', ' ')}</p>

@@ -2,39 +2,114 @@ import { Check, Loader2, ShieldCheck, Store, X } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useAuth } from '../../context/useAuth'
 import { supabase } from '../../lib/supabase'
-import type { FoodBank, Shop, ShopStatus } from '../../types/database'
+import type {
+  BatchRiskAction,
+  DiscountListing,
+  DiscountOrder,
+  DonationClaim,
+  DonationOffer,
+  FoodBank,
+  InventoryBatch,
+  Product,
+  SalesTransaction,
+  Shop,
+  ShopStatus,
+} from '../../types/database'
+import { ImpactSummaryView } from '../analytics/ImpactSummaryView'
+import { computeImpactMetrics, type ImpactAnalyticsInput } from '../analytics/impactAnalytics'
 
-async function fetchModerationSnapshot() {
+interface AdminSnapshot {
+  foodBanks: FoodBank[]
+  shops: Shop[]
+  analyticsInput: ImpactAnalyticsInput
+  error: string | null
+}
+
+const EMPTY_ANALYTICS: ImpactAnalyticsInput = {
+  products: [],
+  batches: [],
+  sales: [],
+  discountListings: [],
+  discountOrders: [],
+  donationOffers: [],
+  donationClaims: [],
+  riskActions: [],
+}
+
+async function fetchModerationSnapshot(): Promise<AdminSnapshot> {
   const client = supabase
   if (!client) {
     return {
-      foodBanks: [] as FoodBank[],
-      shops: [] as Shop[],
-      error: null as string | null,
+      foodBanks: [],
+      shops: [],
+      analyticsInput: EMPTY_ANALYTICS,
+      error: null,
     }
   }
 
-  const [fbResult, shopsResult] = await Promise.all([
+  const [
+    fbResult,
+    shopsResult,
+    productsRes,
+    batchesRes,
+    salesRes,
+    listingsRes,
+    ordersRes,
+    offersRes,
+    claimsRes,
+    riskRes,
+  ] = await Promise.all([
     client.from('food_banks').select('*').order('created_at', { ascending: false }),
     client.from('shops').select('*').order('created_at', { ascending: false }),
+    client.from('products').select('*'),
+    client.from('inventory_batches').select('*'),
+    client.from('sales_transactions').select('*').limit(1000),
+    client.from('discount_listings').select('*'),
+    client.from('discount_orders').select('*').limit(1000),
+    client.from('donation_offers').select('*'),
+    client.from('donation_claims').select('*').limit(1000),
+    client.from('batch_risk_actions').select('*').limit(1000),
   ])
 
-  const error = fbResult.error?.message ?? shopsResult.error?.message ?? null
+  const error =
+    fbResult.error?.message ??
+    shopsResult.error?.message ??
+    productsRes.error?.message ??
+    batchesRes.error?.message ??
+    salesRes.error?.message ??
+    listingsRes.error?.message ??
+    ordersRes.error?.message ??
+    offersRes.error?.message ??
+    claimsRes.error?.message ??
+    riskRes.error?.message ??
+    null
+
   return {
     foodBanks: (fbResult.data as FoodBank[] | null) ?? [],
     shops: (shopsResult.data as Shop[] | null) ?? [],
+    analyticsInput: {
+      products: (productsRes.data as Product[] | null) ?? [],
+      batches: (batchesRes.data as InventoryBatch[] | null) ?? [],
+      sales: (salesRes.data as SalesTransaction[] | null) ?? [],
+      discountListings: (listingsRes.data as DiscountListing[] | null) ?? [],
+      discountOrders: (ordersRes.data as DiscountOrder[] | null) ?? [],
+      donationOffers: (offersRes.data as DonationOffer[] | null) ?? [],
+      donationClaims: (claimsRes.data as DonationClaim[] | null) ?? [],
+      riskActions: (riskRes.data as BatchRiskAction[] | null) ?? [],
+    },
     error,
   }
 }
 
 /**
- * Admin Verification & Moderation Dashboard.
+ * Admin Verification, Moderation & Platform-Wide SDG Impact Overview Dashboard.
  * Protected by both ProtectedRoute and Supabase RLS (is_admin()).
  */
 export function AdminDashboard() {
   const { user } = useAuth()
   const [foodBanks, setFoodBanks] = useState<FoodBank[]>([])
   const [shops, setShops] = useState<Shop[]>([])
+  const [analyticsInput, setAnalyticsInput] = useState<ImpactAnalyticsInput>(EMPTY_ANALYTICS)
   const [loading, setLoading] = useState(true)
   const [actionError, setActionError] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -44,6 +119,7 @@ export function AdminDashboard() {
     const result = await fetchModerationSnapshot()
     setFoodBanks(result.foodBanks)
     setShops(result.shops)
+    setAnalyticsInput(result.analyticsInput)
     setActionError(result.error)
     setLoading(false)
   }, [])
@@ -54,6 +130,7 @@ export function AdminDashboard() {
       if (!active) return
       setFoodBanks(result.foodBanks)
       setShops(result.shops)
+      setAnalyticsInput(result.analyticsInput)
       setActionError(result.error)
       setLoading(false)
     })
@@ -114,23 +191,29 @@ export function AdminDashboard() {
     return (
       <div className="flex min-h-[30vh] items-center justify-center text-sm text-slate-600">
         <Loader2 className="mr-2 h-5 w-5 animate-spin text-emerald-600" />
-        Loading moderation queues...
+        Loading Admin Governance &amp; Platform Impact...
       </div>
     )
   }
 
+  const platformMetrics = computeImpactMetrics(analyticsInput)
+  const activeShopsCount = shops.filter((s) => s.status === 'active').length
+  const verifiedBanksCount = foodBanks.filter((b) => b.verification_status === 'verified').length
+
   return (
     <div className="space-y-8">
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
         <div className="flex items-center gap-3">
-          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
             <ShieldCheck className="h-6 w-6" />
           </span>
           <div>
-            <h1 className="text-2xl font-bold text-slate-900">Admin Verification &amp; Moderation</h1>
-            <p className="text-sm text-slate-600">
-              Manually approve food banks, review shop status, and manage reports (reports table
-              added in Stage 6).
+            <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
+              Admin Governance &amp; Platform Impact
+            </h1>
+            <p className="text-xs text-slate-600 sm:text-sm">
+              Platform-wide SDG impact tracking, manual food bank verification, and shop status
+              moderation.
             </p>
           </div>
         </div>
@@ -142,8 +225,19 @@ export function AdminDashboard() {
         </div>
       )}
 
+      {/* Platform-Wide SDG Impact Overview */}
+      <ImpactSummaryView
+        title="FreshLoop Network Impact Overview"
+        subtitle="Aggregated across all participating grocery shops and verified food banks from real completed database records."
+        metrics={platformMetrics}
+        networkCounts={{
+          activeShops: activeShopsCount,
+          verifiedFoodBanks: verifiedBanksCount,
+        }}
+      />
+
       {/* Food Bank Verification Queue */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
         <h2 className="text-lg font-semibold text-slate-900">
           Food Bank Verification ({foodBanks.length})
         </h2>
@@ -223,7 +317,7 @@ export function AdminDashboard() {
       </section>
 
       {/* Shop Review Queue */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
         <div className="flex items-center gap-2">
           <Store className="h-5 w-5 text-emerald-700" />
           <h2 className="text-lg font-semibold text-slate-900">

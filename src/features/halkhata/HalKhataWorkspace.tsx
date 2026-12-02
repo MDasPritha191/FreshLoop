@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  BarChart3,
   BookOpen,
   HeartHandshake,
   Loader2,
@@ -23,6 +24,7 @@ import type {
   SalesTransaction,
   Shop,
 } from '../../types/database'
+import { ShopImpactPanel } from '../analytics/ShopImpactPanel'
 import { ShopDonationsPanel, type ShopDonationClaimRow } from '../donations/ShopDonationsPanel'
 import { ExpiryRiskRadarPanel } from '../expiry-risk/ExpiryRiskRadarPanel'
 import { assessBatchesRisk } from '../expiry-risk/riskPredictionEngine'
@@ -172,7 +174,15 @@ async function loadHalKhataSnapshot(shopId: string): Promise<HalKhataSnapshot> {
   }
 }
 
-type HalKhataTab = 'stock' | 'sale' | 'risk' | 'deals' | 'donations' | 'ledger' | 'settings'
+type HalKhataTab =
+  | 'stock'
+  | 'sale'
+  | 'risk'
+  | 'deals'
+  | 'donations'
+  | 'impact'
+  | 'ledger'
+  | 'settings'
 
 /**
  * Main mobile-first Shopkeeper workspace combining Digital Hal-Khata, Risk Radar, Deals, and Donations.
@@ -283,6 +293,7 @@ export function HalKhataWorkspace({
       icon: HeartHandshake,
       badgeCount: activeDonationRequestsCount,
     },
+    { id: 'impact', label: 'Impact Analytics', icon: BarChart3 },
     { id: 'ledger', label: `Sales Ledger (${sales.length})`, icon: BookOpen },
     { id: 'settings', label: 'Shop Settings', icon: Settings },
   ]
@@ -406,6 +417,20 @@ export function HalKhataWorkspace({
           claims={donationClaims}
           discountListings={listings}
           onDataChanged={refreshData}
+        />
+      )}
+
+      {activeTab === 'impact' && (
+        <ShopImpactPanel
+          shop={shop}
+          products={products}
+          batches={batches}
+          sales={sales}
+          discountListings={listings}
+          discountOrders={orders}
+          donationOffers={donationOffers}
+          donationClaims={donationClaims}
+          riskActions={riskActions}
         />
       )}
 
