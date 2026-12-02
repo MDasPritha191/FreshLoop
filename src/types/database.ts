@@ -5,6 +5,9 @@ export type ShopStatus = 'active' | 'under_review' | 'suspended'
 export type ShopMemberRole = 'owner' | 'staff'
 export type VerificationStatus = 'pending' | 'verified' | 'rejected'
 
+export type BatchStatus = 'active' | 'depleted' | 'expired'
+export type PaymentMethod = 'cash' | 'bkash' | 'nagad' | 'card' | 'due'
+
 export interface Profile {
   id: string
   email: string
@@ -57,4 +60,58 @@ export interface FoodBank {
   verified_at: string | null
   created_at: string
   updated_at: string
+}
+
+export interface Category {
+  id: string
+  name: string
+  icon_name: string
+  default_shelf_life_days: number
+  created_at: string
+}
+
+export interface Product {
+  id: string
+  shop_id: string
+  category_id: string
+  name: string
+  unit: string
+  package_size: number
+  package_unit: string
+  default_selling_price: number
+  low_stock_threshold: number
+  is_active: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface InventoryBatch {
+  id: string
+  shop_id: string
+  product_id: string
+  batch_code: string
+  physical_quantity: number
+  reserved_quantity: number
+  available_quantity: number
+  cost_price_per_unit: number
+  selling_price_per_unit: number
+  purchased_date: string
+  expiry_date: string
+  status: BatchStatus
+  created_at: string
+  updated_at: string
+}
+
+export interface SalesTransaction {
+  id: string
+  shop_id: string
+  product_id: string
+  batch_id: string
+  quantity_sold: number
+  unit_price: number
+  total_amount: number
+  payment_method: PaymentMethod
+  customer_note: string | null
+  sold_by: string
+  created_at: string
 }

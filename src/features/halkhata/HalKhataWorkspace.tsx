@@ -1,0 +1,202 @@
+import { BookOpen, Loader2, Package, Settings, ShoppingCart } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { supabase } from '../../lib/supabase'
+import type { Category, InventoryBatch, Product, SalesTransaction, Shop } from '../../types/database'
+import { LedgerSummaryCards, type SummaryCardKey } from './LedgerSummaryCards'
+import { ProductsAndBatchesPanel } from './ProductsAndBatchesPanel'
+import { QuickSalePanel } from './QuickSalePanel'
+import { RecentSalesLedger } from './RecentSalesLedger'
+import { SummaryDetailDrawer } from './SummaryDetailDrawer'
+
+interface HalKhataWorkspaceProps {
+  shop: Shop
+  settingsSlot: React.ReactNode
+}
+
+interface HalKhataSnapshot {
+  categories: Category[]
+  products: Product[]
+  batches: InventoryBatch[]
+  sales: SalesTransaction[]
+  error: string | null
+}
+
+async function loadHalKhataSnapshot(shopId: string): Promise<HalKhataSnapshot> {
+  const client = supabase
+  if (!client) {
+    return { categories: [], products: [], batches: [], sales: [], error: null }
+  }
+
+  const [catRes, prodRes, batchRes, salesRes] = await Promise.all([
+    client.from('categories').select('*').order('name', { ascending: true }),
+    client.from('products').select('*').eq('shop_id', shopId).order('name', { ascending: true }),
+    client
+      .from('inventory_batches')
+      .select('*')
+      .eq('shop_id', shopId)
+      .order('expiry_date', { ascending: true }),
+    client
+      .from('sales_transactions')
+      .select('*')
+      .eq('shop_id', shopId)
+      .order('created_at', { ascending: false })
+      .limit(50),
+  ])
+
+  const error =
+    catRes.error?.message ??
+    prodRes.error?.message ??
+    batchRes.error?.message ??
+    salesRes.error?.message ??
+    null
+
+  return {
+    categories: (catRes.data as Category[] | null) ?? [],
+    products: (prodRes.data as Product[] | null) ?? [],
+    batches: (batchRes.data as InventoryBatch[] | null) ?? [],
+    sales: (salesRes.data as SalesTransaction[] | null) ?? [],
+    error,
+  }
+}
+
+type HalKhataTab = 'stock' | 'sale' | 'ledger' | 'settings'
+
+/**
+ * Main mobile-first Digital Hal-Khata workspace for shopkeepers.
+ */
+export function HalKhataWorkspace({ shop, settingsSlot }: HalKhataWorkspaceProps) {
+  const [activeTab, setActiveTab] = useState<HalKhataTab>('stock')
+  const [activeDetail, setActiveDetail] = useState<SummaryCardKey | null>(null)
+  const [categories, setCategories] = useState<Category[]>([])
+  const [products, setProducts] = useState<Product[]>([])
+  const [batches, setBatches] = useState<InventoryBatch[]>([])
+  const [sales, setSales] = useState<SalesTransaction[]>([])
+  const [loadedShopId, setLoadedShopId] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+
+  const applySnapshot = useCallback((shopId: string, snapshot: HalKhataSnapshot) => {
+    setCategories(snapshot.categories)
+    setProducts(snapshot.products)
+    setBatches(snapshot.batches)
+    setSales(snapshot.sales)
+    setLoadError(snapshot.error)
+    setLoadedShopId(shopId)
+  }, [])
+
+  const refreshData = useCallback(async () => {
+    const snapshot = await loadHalKhataSnapshot(shop.id)
+    applySnapshot(shop.id, snapshot)
+  }, [applySnapshot, shop.id])
+
+  useEffect(() => {
+    let active = true
+    void loadHalKhataSnapshot(shop.id).then((snapshot) => {
+      if (!active) return
+      applySnapshot(shop.id, snapshot)
+    })
+
+    return () => {
+      active = false
+    }
+  }, [applySnapshot, shop.id])
+
+  const loading = loadedShopId !== shop.id
+
+  if (loading) {
+    return (
+      <div className="flex min-h-[30vh] items-center justify-center text-sm text-slate-600">
+        <Loader2 className="mr-2 h-5 w-5 animate-spin text-emerald-600" />
+        Loading Digital Hal-Khata...
+      </div>
+    )
+  }
+
+  const handleToggleDetail = (key: SummaryCardKey) => {
+    setActiveDetail((prev) => (prev === key ? null : key))
+  }
+
+  const tabs: { id: HalKhataTab; label: string; icon: typeof Package }[] = [
+    { id: 'stock', label: `Stock & Batches (${batches.length})`, icon: Package },
+    { id: 'sale', label: 'Quick Sale', icon: ShoppingCart },
+    { id: 'ledger', label: `Sales Ledger (${sales.length})`, icon: BookOpen },
+    { id: 'settings', label: 'Shop Settings', icon: Settings },
+  ]
+
+  return (
+    <div className="space-y-6">
+      {loadError && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+          {loadError}
+        </div>
+      )}
+
+      <LedgerSummaryCards
+        sales={sales}
+        batches={batches}
+        warningThresholdDays={shop.warning_threshold_days}
+        activeDetail={activeDetail}
+        onToggleDetail={handleToggleDetail}
+      />
+
+      {activeDetail && (
+        <SummaryDetailDrawer
+          detailKey={activeDetail}
+          sales={sales}
+          products={products}
+          batches={batches}
+          criticalThresholdDays={shop.critical_threshold_days}
+          warningThresholdDays={shop.warning_threshold_days}
+          onClose={() => setActiveDetail(null)}
+        />
+      )}
+
+      {/* Mobile-friendly tab switcher */}
+      <div className="flex gap-2 overflow-x-auto pb-1">
+        {tabs.map((tab) => {
+          const Icon = tab.icon
+          const isSelected = activeTab === tab.id
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`inline-flex shrink-0 items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-semibold transition-colors sm:text-sm ${
+                isSelected
+                  ? 'border-emerald-600 bg-emerald-600 text-white'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              {tab.label}
+            </button>
+          )
+        })}
+      </div>
+
+      {activeTab === 'stock' && (
+        <ProductsAndBatchesPanel
+          shop={shop}
+          categories={categories}
+          products={products}
+          batches={batches}
+          onDataChanged={refreshData}
+        />
+      )}
+
+      {activeTab === 'sale' && (
+        <QuickSalePanel
+          shop={shop}
+          products={products}
+          batches={batches}
+          onSaleRecorded={refreshData}
+        />
+      )}
+
+      {activeTab === 'ledger' && (
+        <RecentSalesLedger sales={sales} products={products} batches={batches} />
+      )}
+
+      {activeTab === 'settings' && settingsSlot}
+    </div>
+  )
+}

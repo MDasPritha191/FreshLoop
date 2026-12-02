@@ -1,6 +1,7 @@
 import { AlertTriangle, CheckCircle2, Clock, Loader2, Save, Store } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { useAuth } from '../context/useAuth'
+import { HalKhataWorkspace } from '../features/halkhata/HalKhataWorkspace'
 import { ShopOnboarding } from '../features/shop/ShopOnboarding'
 import { supabase } from '../lib/supabase'
 import type { Shop } from '../types/database'
@@ -53,7 +54,7 @@ function ShopThresholdForm({ shop, onSaved }: ShopThresholdFormProps) {
   return (
     <form
       onSubmit={handleUpdateThresholds}
-      className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs"
+      className="max-w-xl rounded-2xl border border-slate-200 bg-white p-6 shadow-xs"
     >
       <div className="flex items-center gap-2">
         <Clock className="h-5 w-5 text-emerald-700" />
@@ -61,7 +62,7 @@ function ShopThresholdForm({ shop, onSaved }: ShopThresholdFormProps) {
       </div>
       <p className="mt-1 text-xs text-slate-500">
         These thresholds trigger inventory alerts only and are not food-safety guarantees. Physical
-        inspection is always required, and expired items are never listable.
+        inspection is always required, and expired items are never listable or sellable.
       </p>
 
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -116,7 +117,7 @@ function ShopThresholdForm({ shop, onSaved }: ShopThresholdFormProps) {
 }
 
 /**
- * Shopkeeper Dashboard: handles initial shop creation, shop settings, and Stage 3-7 readiness.
+ * Shopkeeper Dashboard: handles initial shop creation and the live Digital Hal-Khata workspace.
  */
 export function ShopDashboardPage() {
   const { profile, shopMembership, refreshAccountData } = useAuth()
@@ -134,33 +135,31 @@ export function ShopDashboardPage() {
 
   return (
     <div className="space-y-6">
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
-          <div className="flex items-start gap-3">
-            <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
-              <Store className="h-6 w-6" />
-            </span>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-2xl font-bold text-slate-900">{shop.name}</h1>
-                <span
-                  className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold capitalize ${
-                    statusStyles[shop.status] ?? 'bg-slate-100 text-slate-700'
-                  }`}
-                >
-                  {shop.status.replace('_', ' ')}
-                </span>
-                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700 capitalize">
-                  Role: {shopMembership?.member_role}
-                </span>
-              </div>
-              <p className="mt-1 text-sm text-slate-600">
-                {shop.area} · {shop.address} · {shop.phone}
-              </p>
-              <p className="mt-1 text-xs text-slate-500">
-                Signed in as {profile?.full_name || profile?.email}
-              </p>
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
+        <div className="flex items-start gap-3">
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+            <Store className="h-6 w-6" />
+          </span>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">{shop.name}</h1>
+              <span
+                className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold capitalize ${
+                  statusStyles[shop.status] ?? 'bg-slate-100 text-slate-700'
+                }`}
+              >
+                {shop.status.replace('_', ' ')}
+              </span>
+              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700 capitalize">
+                Role: {shopMembership?.member_role}
+              </span>
             </div>
+            <p className="mt-1 text-sm text-slate-600">
+              {shop.area} · {shop.address} · {shop.phone}
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              Signed in as {profile?.full_name || profile?.email}
+            </p>
           </div>
         </div>
 
@@ -175,33 +174,16 @@ export function ShopDashboardPage() {
         )}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <ShopThresholdForm
-          key={`${shop.id}-${shop.critical_threshold_days}-${shop.warning_threshold_days}`}
-          shop={shop}
-          onSaved={refreshAccountData}
-        />
-
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-          <h2 className="text-lg font-semibold text-slate-900">Next Modules for Your Shop</h2>
-          <p className="mt-1 text-sm text-slate-600">
-            Your shop record is now stored in Supabase PostgreSQL with Row Level Security.
-          </p>
-          <ul className="mt-4 space-y-2.5 text-sm text-slate-700">
-            <li className="rounded-xl bg-slate-50 px-3.5 py-2.5">
-              <strong>Stage 3:</strong> Digital Hal-Khata (products, batches, physical vs. reserved
-              stock, counter sales)
-            </li>
-            <li className="rounded-xl bg-slate-50 px-3.5 py-2.5">
-              <strong>Stage 4:</strong> Live Expiry Risk Detection using your thresholds above
-            </li>
-            <li className="rounded-xl bg-slate-50 px-3.5 py-2.5">
-              <strong>Stages 5–7:</strong> Discount Marketplace listings, Food Bank approvals &amp;
-              Honest Impact Analytics
-            </li>
-          </ul>
-        </div>
-      </div>
+      <HalKhataWorkspace
+        shop={shop}
+        settingsSlot={
+          <ShopThresholdForm
+            key={`${shop.id}-${shop.critical_threshold_days}-${shop.warning_threshold_days}`}
+            shop={shop}
+            onSaved={refreshAccountData}
+          />
+        }
+      />
     </div>
   )
 }
