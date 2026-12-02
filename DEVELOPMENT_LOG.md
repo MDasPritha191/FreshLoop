@@ -13,8 +13,9 @@
   - Stage 4 — Module 2: Expiry Monitoring & AI Risk Prediction (Verified & Pushed at `428418d`)
   - Stage 5 — Module 3: Smart Discount Marketplace (Verified & Pushed at `6f4f7f9`)
   - Stage 6 — Module 4: Food Redistribution & Stock Refinements (Verified & Pushed at `dbc8143`)
-  - Stage 7 — Module 5: Honest Impact Analytics, Mobile Polish & Vercel Deployment Readiness (Built & TypeScript/Lint verified)
-- **Project Status:** Feature-complete across all 5 core modules and ready for browser QA + Vercel deployment.
+  - Stage 7 — Module 5: Honest Impact Analytics, Mobile Polish & Vercel Deployment Readiness (Verified & Pushed at `257e04f`)
+  - Stage 8 — Community Trust & Reviews, Dedicated Deal Detail Route & Dual Marketplace Sorting (Built & TypeScript/Lint verified; pending SQL migration & browser QA)
+- **Project Status:** Stage 8 enhancements implemented and verified locally; run `010_stage8_reviews.sql` in Supabase and test in browser before deploying to Vercel.
 
 ---
 
@@ -32,6 +33,13 @@
 - Polished [HomePage.tsx](file:///e:/freshloop/src/pages/HomePage.tsx), [AuthForm.tsx](file:///e:/freshloop/src/features/auth/AuthForm.tsx), [AuthPage.tsx](file:///e:/freshloop/src/pages/AuthPage.tsx), [App.tsx](file:///e:/freshloop/src/App.tsx) (`/login`, `/signup`, `/food-bank` aliases), [Layout.tsx](file:///e:/freshloop/src/components/layout/Layout.tsx), and [Navbar.tsx](file:///e:/freshloop/src/components/layout/Navbar.tsx) for 375px mobile viewports.
 - Added [vercel.json](file:///e:/freshloop/vercel.json) SPA rewrite configuration and updated [README.md](file:///e:/freshloop/README.md).
 
+### Stage 8 — Trust & Reviews, Dedicated Deal Detail Page & Dual Marketplace Sorting
+- Added [010_stage8_reviews.sql](file:///e:/freshloop/supabase/migrations/010_stage8_reviews.sql):
+  - Created `public.reviews` table with role-enforced `BEFORE INSERT / UPDATE` trigger (`validate_and_populate_review()`) and RLS policies + `GRANT`s: Customers can rate & review active Shops and verified Food Banks; verified Food Banks can rate & review active Shops only; 1 editable review per partner per reviewer.
+- Built [ReviewsSection.tsx](file:///e:/freshloop/src/features/reviews/ReviewsSection.tsx), [reviewUtils.ts](file:///e:/freshloop/src/features/reviews/reviewUtils.ts), and [ReviewsPage.tsx](file:///e:/freshloop/src/pages/ReviewsPage.tsx) at `/reviews`, plus shop rating badges on deal cards, deal detail pages, and donation offer pages.
+- Built [DiscountDealDetailView.tsx](file:///e:/freshloop/src/features/marketplace/DiscountDealDetailView.tsx) and [DiscountDealDetailPage.tsx](file:///e:/freshloop/src/pages/DiscountDealDetailPage.tsx) at `/marketplace/deal/:listingId` so reserving a discount deal navigates to a dedicated e-market style product page instead of opening an inline drawer.
+- Updated [CustomerMarketplace.tsx](file:///e:/freshloop/src/features/marketplace/CustomerMarketplace.tsx) with `?tab=reservations` URL sync and two intuitive sorting controls: **Sort by Expiry Date** (`Expiring Soonest: Closest to expiry first` / `Expiring Latest: Farthest from expiry first`) and **Sort by Price (BDT ৳)** (`Price: Low to High` / `Price: High to Low`).
+
 ---
 
 ## Known Errors & Resolutions
@@ -41,5 +49,6 @@
 ---
 
 ## Next Steps
-1. Perform final browser QA across Desktop and Mobile (375px) viewports for all 4 roles.
-2. Deploy to Vercel with `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` configured in Vercel Environment Variables, and update Supabase Authentication **Site URL / Redirect URLs** to the live Vercel URL.
+1. Run `supabase/migrations/010_stage8_reviews.sql` in the Supabase SQL Editor.
+2. Test Reviews (`/reviews`), Dedicated Deal Detail (`/marketplace/deal/:listingId`), and Dual Sorting (`/marketplace`) in the browser.
+3. Deploy to Vercel when ready (currently skipped per user request).

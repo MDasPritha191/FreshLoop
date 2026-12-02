@@ -5,9 +5,11 @@ import { AuthProvider } from './context/AuthContext'
 import { AdminDashboardPage } from './pages/AdminDashboardPage'
 import { AuthPage } from './pages/AuthPage'
 import { CustomerDashboardPage } from './pages/CustomerDashboardPage'
+import { DiscountDealDetailPage } from './pages/DiscountDealDetailPage'
 import { DonationOfferDetailPage } from './pages/DonationOfferDetailPage'
 import { HomePage } from './pages/HomePage'
 import { RedistributionPage } from './pages/RedistributionPage'
+import { ReviewsPage } from './pages/ReviewsPage'
 import { ShopDashboardPage } from './pages/ShopDashboardPage'
 import { StagePlaceholderPage } from './pages/StagePlaceholderPage'
 
@@ -25,6 +27,8 @@ export default function App() {
             <Route path="/login" element={<AuthPage initialMode="signin" />} />
             <Route path="/signup" element={<AuthPage initialMode="signup" />} />
             <Route path="/marketplace" element={<CustomerDashboardPage />} />
+            <Route path="/marketplace/deal/:listingId" element={<DiscountDealDetailPage />} />
+            <Route path="/reviews" element={<ReviewsPage />} />
             <Route path="/redistribution" element={<RedistributionPage />} />
             <Route path="/food-bank" element={<RedistributionPage />} />
             <Route

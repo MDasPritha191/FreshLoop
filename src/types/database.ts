@@ -215,3 +215,20 @@ export interface DonationClaim {
   cancelled_at: string | null
   created_at: string
 }
+
+export type ReviewTargetType = 'shop' | 'food_bank'
+
+export interface Review {
+  id: string
+  reviewer_id: string
+  reviewer_name: string
+  reviewer_role: 'customer' | 'food_bank'
+  target_type: ReviewTargetType
+  target_shop_id: string | null
+  target_food_bank_id: string | null
+  target_name: string
+  rating: number
+  comment: string
+  created_at: string
+  updated_at: string
+}

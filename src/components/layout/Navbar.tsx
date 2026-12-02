@@ -13,6 +13,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'Discount Market', to: '/marketplace' },
   { label: 'Redistribution', to: '/redistribution' },
   { label: 'Shop Hal-Khata', to: '/shop' },
+  { label: 'Reviews', to: '/reviews' },
   { label: 'Admin', to: '/admin' },
 ]
 

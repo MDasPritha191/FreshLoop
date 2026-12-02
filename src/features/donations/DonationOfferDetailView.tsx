@@ -298,9 +298,17 @@ export function DonationOfferDetailView() {
             )}
 
             <div className="mt-5 space-y-2 border-t border-slate-100 pt-5 text-sm text-slate-700">
-              <h2 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
-                Donor Shop &amp; Collection Details
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                  Donor Shop &amp; Collection Details
+                </h2>
+                <Link
+                  to={`/reviews?type=shop&shopId=${shop.id}`}
+                  className="text-xs font-semibold text-emerald-700 hover:underline"
+                >
+                  View / Rate Shop
+                </Link>
+              </div>
               <p className="flex items-start gap-2">
                 <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
                 <span>

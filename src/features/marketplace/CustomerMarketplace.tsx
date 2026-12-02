@@ -1,15 +1,18 @@
 import {
+  ArrowDownUp,
+  ArrowRight,
   CheckCircle2,
   Clock,
   Loader2,
   MapPin,
   Search,
   ShoppingBag,
+  Star,
   Tag,
   X,
 } from 'lucide-react'
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { useCallback, useEffect, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../context/useAuth'
 import { supabase } from '../../lib/supabase'
 import type {
@@ -18,9 +21,11 @@ import type {
   DiscountOrder,
   InventoryBatch,
   Product,
+  Review,
   Shop,
 } from '../../types/database'
 import { formatBdt, formatProductSpec, getDaysUntilExpiry } from '../halkhata/halkhataUtils'
+import { buildShopRatingMap, type RatingSummary } from '../reviews/reviewUtils'
 
 interface MarketplaceListingRow extends DiscountListing {
   product: Pick<
@@ -43,8 +48,8 @@ interface CustomerOrderRow extends DiscountOrder {
 interface MarketplaceSnapshot {
   categories: Category[]
   listings: MarketplaceListingRow[]
-  reservedSumsByListing: Record<string, number>
   myOrders: CustomerOrderRow[]
+  shopRatings: Record<string, RatingSummary>
   fetchedAtMs: number
   error: string | null
 }
@@ -60,14 +65,14 @@ async function loadMarketplaceSnapshot(userId: string): Promise<MarketplaceSnaps
     return {
       categories: [],
       listings: [],
-      reservedSumsByListing: {},
       myOrders: [],
+      shopRatings: {},
       fetchedAtMs: Date.now(),
       error: null,
     }
   }
 
-  const [catRes, listRes, ordersRes] = await Promise.all([
+  const [catRes, listRes, ordersRes, revRes] = await Promise.all([
     client.from('categories').select('*').order('name', { ascending: true }),
     client
       .from('discount_listings')
@@ -83,6 +88,7 @@ async function loadMarketplaceSnapshot(userId: string): Promise<MarketplaceSnaps
       )
       .eq('customer_id', userId)
       .order('created_at', { ascending: false }),
+    client.from('reviews').select('*').eq('target_type', 'shop'),
   ])
 
   const rawListings = (listRes.data ?? []) as Array<
@@ -125,43 +131,48 @@ async function loadMarketplaceSnapshot(userId: string): Promise<MarketplaceSnaps
     }
   })
 
+  const shopRatings = buildShopRatingMap((revRes.data as Review[] | null) ?? [])
+
   const error = catRes.error?.message ?? listRes.error?.message ?? ordersRes.error?.message ?? null
 
   return {
     categories: (catRes.data as Category[] | null) ?? [],
     listings,
-    reservedSumsByListing: {},
     myOrders,
+    shopRatings,
     fetchedAtMs: Date.now(),
     error,
   }
 }
 
-type MarketTab = 'deals' | 'reservations'
-type SortOption = 'expiring_soon' | 'highest_discount' | 'lowest_price'
+type PrimarySortAxis = 'expiry' | 'price'
+type ExpirySortDirection = 'close_to_far' | 'far_to_close'
+type PriceSortDirection = 'low_to_high' | 'high_to_low'
 
 /**
  * Customer Smart Discount Marketplace & Reservations workspace.
  */
 export function CustomerMarketplace() {
   const { user, profile } = useAuth()
-  const [activeTab, setActiveTab] = useState<MarketTab>('deals')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const activeTab = searchParams.get('tab') === 'reservations' ? 'reservations' : 'deals'
+
   const [categories, setCategories] = useState<Category[]>([])
   const [listings, setListings] = useState<MarketplaceListingRow[]>([])
   const [myOrders, setMyOrders] = useState<CustomerOrderRow[]>([])
+  const [shopRatings, setShopRatings] = useState<Record<string, RatingSummary>>({})
   const [snapshotNowMs, setSnapshotNowMs] = useState<number>(0)
   const [loadedUserId, setLoadedUserId] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
 
   const [selectedCategoryId, setSelectedCategoryId] = useState('all')
   const [searchTerm, setSearchTerm] = useState('')
-  const [sortBy, setSortBy] = useState<SortOption>('expiring_soon')
 
-  // Reservation draft state
-  const [reservingListing, setReservingListing] = useState<MarketplaceListingRow | null>(null)
-  const [reserveQty, setReserveQty] = useState('1')
-  const [reserveNote, setReserveNote] = useState('')
-  const [submitting, setSubmitting] = useState(false)
+  // Two clear sorting methods: Expiry Date & Price
+  const [primarySort, setPrimarySort] = useState<PrimarySortAxis>('expiry')
+  const [expiryDirection, setExpiryDirection] = useState<ExpirySortDirection>('close_to_far')
+  const [priceDirection, setPriceDirection] = useState<PriceSortDirection>('low_to_high')
+
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [actionSuccess, setActionSuccess] = useState<string | null>(null)
@@ -170,6 +181,7 @@ export function CustomerMarketplace() {
     setCategories(snap.categories)
     setListings(snap.listings)
     setMyOrders(snap.myOrders)
+    setShopRatings(snap.shopRatings)
     setSnapshotNowMs(snap.fetchedAtMs)
     setLoadError(snap.error)
     setLoadedUserId(uid)
@@ -246,69 +258,17 @@ export function CustomerMarketplace() {
       return matchesCat && matchesSearch
     })
     .sort((a, b) => {
-      if (sortBy === 'highest_discount') {
-        return Number(b.discount_percent) - Number(a.discount_percent)
+      const expiryCompare = (a.batch?.expiry_date ?? '').localeCompare(b.batch?.expiry_date ?? '')
+      const signedExpiry = expiryDirection === 'close_to_far' ? expiryCompare : -expiryCompare
+
+      const priceCompare = Number(a.discounted_unit_price) - Number(b.discounted_unit_price)
+      const signedPrice = priceDirection === 'low_to_high' ? priceCompare : -priceCompare
+
+      if (primarySort === 'expiry') {
+        return signedExpiry !== 0 ? signedExpiry : signedPrice
       }
-      if (sortBy === 'lowest_price') {
-        return Number(a.discounted_unit_price) - Number(b.discounted_unit_price)
-      }
-      return (a.batch?.expiry_date ?? '').localeCompare(b.batch?.expiry_date ?? '')
+      return signedPrice !== 0 ? signedPrice : signedExpiry
     })
-
-  const openReserve = (deal: MarketplaceListingRow) => {
-    setActionError(null)
-    setActionSuccess(null)
-    setReservingListing(deal)
-    setReserveQty('1')
-    setReserveNote('')
-  }
-
-  const handleConfirmReserve = async (e: FormEvent) => {
-    e.preventDefault()
-    if (!supabase || !reservingListing || !reservingListing.batch || !reservingListing.product) {
-      return
-    }
-
-    setActionError(null)
-    setActionSuccess(null)
-    const qty = Number(reserveQty)
-    const maxAvail = Math.min(
-      Number(reservingListing.batch.available_quantity),
-      Math.max(Number(reservingListing.listed_quantity) - Number(reservingListing.claimed_quantity ?? 0), 0),
-    )
-
-    if (!Number.isFinite(qty) || qty <= 0 || qty > maxAvail) {
-      setActionError(`Please enter a quantity between 0 and ${maxAvail} ${reservingListing.product.unit}.`)
-      return
-    }
-
-    setSubmitting(true)
-    try {
-      const { data, error } = await supabase.rpc('reserve_discount_order', {
-        p_listing_id: reservingListing.id,
-        p_quantity: qty,
-        p_customer_note: reserveNote.trim() || null,
-      })
-
-      if (error) {
-        setActionError(error.message)
-        return
-      }
-
-      const createdOrder = data as DiscountOrder | null
-      setReservingListing(null)
-      setActionSuccess(
-        `Reserved! Order ${createdOrder?.order_code ?? ''} holds ${qty} ${
-          reservingListing.product.unit
-        } of ${reservingListing.product.name}. Pay ${formatBdt(
-          qty * Number(reservingListing.discounted_unit_price),
-        )} at pickup.`,
-      )
-      await refreshMarket()
-    } finally {
-      setSubmitting(false)
-    }
-  }
 
   const handleCancelReservation = async (order: CustomerOrderRow) => {
     if (!supabase) return
@@ -345,8 +305,8 @@ export function CustomerMarketplace() {
                 Smart Discount Marketplace
               </h1>
               <p className="text-xs text-slate-600 sm:text-sm">
-                Welcome, {profile?.full_name || profile?.email}. Reserve near-expiry groceries at
-                BDT (৳) discounts and pay at shop pickup.
+                Welcome, {profile?.full_name || profile?.email}. Open any deal to view full shop
+                details, ratings, and reserve for pickup.
               </p>
             </div>
           </div>
@@ -354,7 +314,7 @@ export function CustomerMarketplace() {
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => setActiveTab('deals')}
+              onClick={() => setSearchParams({})}
               className={`rounded-xl border px-4 py-2 text-xs font-semibold transition-colors sm:text-sm ${
                 activeTab === 'deals'
                   ? 'border-emerald-600 bg-emerald-600 text-white'
@@ -365,7 +325,7 @@ export function CustomerMarketplace() {
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('reservations')}
+              onClick={() => setSearchParams({ tab: 'reservations' })}
               className={`inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-xs font-semibold transition-colors sm:text-sm ${
                 activeTab === 'reservations'
                   ? 'border-emerald-600 bg-emerald-600 text-white'
@@ -410,7 +370,7 @@ export function CustomerMarketplace() {
           {activeTab === 'deals' && (
             <button
               type="button"
-              onClick={() => setActiveTab('reservations')}
+              onClick={() => setSearchParams({ tab: 'reservations' })}
               className="text-xs font-bold text-emerald-800 underline"
             >
               View My Reservations
@@ -426,28 +386,134 @@ export function CustomerMarketplace() {
         </div>
       ) : activeTab === 'deals' ? (
         <div className="space-y-5">
-          {/* Filters & Search */}
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <div className="relative flex-1">
+          {/* Search + Dual Clear Sorting Controls */}
+          <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+            <div className="relative">
               <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Search item, shop name, or neighborhood..."
-                className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pr-3 pl-9 text-sm"
+                className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pr-3 pl-9 text-sm focus:border-emerald-600 focus:outline-none"
               />
             </div>
 
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortOption)}
-              className="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm"
-            >
-              <option value="expiring_soon">Sort: Expiring Soonest</option>
-              <option value="highest_discount">Sort: Highest Discount %</option>
-              <option value="lowest_price">Sort: Lowest Price (৳)</option>
-            </select>
+            <div className="grid gap-3 md:grid-cols-2">
+              {/* Sort Method 1: Expiry Date */}
+              <div
+                className={`rounded-xl border p-3 transition-colors ${
+                  primarySort === 'expiry'
+                    ? 'border-emerald-400 bg-emerald-50/50'
+                    : 'border-slate-200 bg-slate-50/60'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                    <Clock className="h-3.5 w-3.5 text-amber-600" />
+                    Sort by Expiry Date
+                  </span>
+                  {primarySort === 'expiry' && (
+                    <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white uppercase">
+                      Active Sort
+                    </span>
+                  )}
+                </div>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPrimarySort('expiry')
+                      setExpiryDirection('close_to_far')
+                    }}
+                    className={`rounded-lg border px-2.5 py-2 text-left text-xs font-semibold transition-colors ${
+                      primarySort === 'expiry' && expiryDirection === 'close_to_far'
+                        ? 'border-emerald-600 bg-emerald-600 text-white'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    Expiring Soonest
+                    <span className="block text-[10px] font-normal opacity-85">
+                      Closest to expiry first
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPrimarySort('expiry')
+                      setExpiryDirection('far_to_close')
+                    }}
+                    className={`rounded-lg border px-2.5 py-2 text-left text-xs font-semibold transition-colors ${
+                      primarySort === 'expiry' && expiryDirection === 'far_to_close'
+                        ? 'border-emerald-600 bg-emerald-600 text-white'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    Expiring Latest
+                    <span className="block text-[10px] font-normal opacity-85">
+                      Farthest from expiry first
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Sort Method 2: Price */}
+              <div
+                className={`rounded-xl border p-3 transition-colors ${
+                  primarySort === 'price'
+                    ? 'border-emerald-400 bg-emerald-50/50'
+                    : 'border-slate-200 bg-slate-50/60'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                    <ArrowDownUp className="h-3.5 w-3.5 text-emerald-700" />
+                    Sort by Price (BDT ৳)
+                  </span>
+                  {primarySort === 'price' && (
+                    <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white uppercase">
+                      Active Sort
+                    </span>
+                  )}
+                </div>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPrimarySort('price')
+                      setPriceDirection('low_to_high')
+                    }}
+                    className={`rounded-lg border px-2.5 py-2 text-left text-xs font-semibold transition-colors ${
+                      primarySort === 'price' && priceDirection === 'low_to_high'
+                        ? 'border-emerald-600 bg-emerald-600 text-white'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    Price: Low to High
+                    <span className="block text-[10px] font-normal opacity-85">
+                      Cheapest deals first
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPrimarySort('price')
+                      setPriceDirection('high_to_low')
+                    }}
+                    className={`rounded-lg border px-2.5 py-2 text-left text-xs font-semibold transition-colors ${
+                      primarySort === 'price' && priceDirection === 'high_to_low'
+                        ? 'border-emerald-600 bg-emerald-600 text-white'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    Price: High to Low
+                    <span className="block text-[10px] font-normal opacity-85">
+                      Highest price first
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
 
           <div className="flex gap-2 overflow-x-auto pb-1">
@@ -478,110 +544,6 @@ export function CustomerMarketplace() {
             ))}
           </div>
 
-          {/* Reservation Drawer */}
-          {reservingListing && reservingListing.product && reservingListing.batch && (
-            <form
-              onSubmit={handleConfirmReserve}
-              className="rounded-2xl border border-emerald-300 bg-white p-5 shadow-sm"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <h2 className="text-base font-bold text-slate-900">
-                    Reserve {reservingListing.product.name}
-                  </h2>
-                  <p className="text-xs text-slate-600">
-                    {reservingListing.shop?.name} ({reservingListing.shop?.area}) ·{' '}
-                    {formatBdt(Number(reservingListing.discounted_unit_price))}/
-                    {reservingListing.product.unit}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setReservingListing(null)}
-                  className="rounded p-1 text-slate-500 hover:bg-slate-100"
-                  aria-label="Close reservation drawer"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700">
-                    Quantity ({reservingListing.product.unit}, max{' '}
-                    {Math.min(
-                      Number(reservingListing.batch.available_quantity),
-                      Math.max(
-                        Number(reservingListing.listed_quantity) -
-                          Number(reservingListing.claimed_quantity ?? 0),
-                        0,
-                      ),
-                    )}
-                    )
-                  </label>
-                  <input
-                    type="number"
-                    required
-                    min="0.001"
-                    max={Math.min(
-                      Number(reservingListing.batch.available_quantity),
-                      Math.max(
-                        Number(reservingListing.listed_quantity) -
-                          Number(reservingListing.claimed_quantity ?? 0),
-                        0,
-                      ),
-                    )}
-                    step="0.001"
-                    value={reserveQty}
-                    onChange={(e) => setReserveQty(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-slate-700">
-                    Pickup Note (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={reserveNote}
-                    onChange={(e) => setReserveNote(e.target.value)}
-                    placeholder="e.g., Will arrive around 6:30 PM"
-                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                  />
-                </div>
-              </div>
-
-              <div className="mt-4 flex flex-col justify-between gap-3 rounded-xl bg-slate-50 p-3.5 sm:flex-row sm:items-center">
-                <div>
-                  <span className="text-xs text-slate-500">Total Payable at Pickup</span>
-                  <p className="text-xl font-bold text-emerald-700">
-                    {formatBdt(
-                      (Number(reserveQty) || 0) * Number(reservingListing.discounted_unit_price),
-                    )}
-                  </p>
-                </div>
-                <div className="flex gap-2">
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
-                  >
-                    {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                    Confirm Reservation
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setReservingListing(null)}
-                    className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-medium text-slate-700"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            </form>
-          )}
-
           {/* Deal Cards */}
           {liveDeals.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
@@ -601,11 +563,12 @@ export function CustomerMarketplace() {
                   Number(deal.batch.available_quantity),
                   Math.max(Number(deal.listed_quantity) - Number(deal.claimed_quantity ?? 0), 0),
                 )
+                const ratingSummary = shopRatings[deal.shop.id]
 
                 return (
                   <div
                     key={deal.id}
-                    className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
+                    className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs transition-shadow hover:shadow-sm"
                   >
                     <div>
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -618,9 +581,12 @@ export function CustomerMarketplace() {
                         </span>
                       </div>
 
-                      <h3 className="mt-3 text-base font-bold text-slate-900">
+                      <Link
+                        to={`/marketplace/deal/${deal.id}`}
+                        className="mt-3 block text-base font-bold text-slate-900 hover:text-emerald-700"
+                      >
                         {deal.product.name}
-                      </h3>
+                      </Link>
                       <p className="text-xs font-medium text-emerald-700">
                         {formatProductSpec(deal.product)}
                       </p>
@@ -635,13 +601,25 @@ export function CustomerMarketplace() {
                         <span className="text-xs text-slate-500">/ {deal.product.unit}</span>
                       </div>
 
-                      <div className="mt-3 space-y-1 text-xs text-slate-600">
-                        <p className="flex items-start gap-1.5">
-                          <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
-                          <span>
-                            <strong>{deal.shop.name}</strong> · {deal.shop.area}
-                          </span>
-                        </p>
+                      <div className="mt-3 space-y-1.5 text-xs text-slate-600">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <p className="flex items-start gap-1.5">
+                            <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+                            <span>
+                              <strong>{deal.shop.name}</strong> · {deal.shop.area}
+                            </span>
+                          </p>
+                          <Link
+                            to={`/reviews?type=shop&shopId=${deal.shop.id}`}
+                            className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
+                          >
+                            <Star className="h-3 w-3 fill-amber-400 text-amber-500" />
+                            {ratingSummary
+                              ? `${ratingSummary.average.toFixed(1)} (${ratingSummary.count})`
+                              : 'Rate shop'}
+                          </Link>
+                        </div>
+
                         <p className="flex items-center gap-1.5">
                           <Clock className="h-3.5 w-3.5 shrink-0 text-amber-600" />
                           <span>
@@ -663,13 +641,13 @@ export function CustomerMarketplace() {
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => openReserve(deal)}
-                      className="mt-4 w-full rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
+                    <Link
+                      to={`/marketplace/deal/${deal.id}`}
+                      className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
                     >
-                      Reserve Deal
-                    </button>
+                      View &amp; Reserve Deal
+                      <ArrowRight className="h-4 w-4" />
+                    </Link>
                   </div>
                 )
               })}
@@ -756,17 +734,29 @@ export function CustomerMarketplace() {
                     </p>
                   </div>
 
-                  {isReserved && (
-                    <button
-                      type="button"
-                      disabled={busyOrderId === order.id}
-                      onClick={() => void handleCancelReservation(order)}
-                      className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-rose-300 bg-white px-4 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                      Cancel Reservation
-                    </button>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {order.shop && (
+                      <Link
+                        to={`/reviews?type=shop&shopId=${order.shop.id}`}
+                        className="inline-flex shrink-0 items-center justify-center gap-1 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+                      >
+                        <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
+                        Rate Shop
+                      </Link>
+                    )}
+
+                    {isReserved && (
+                      <button
+                        type="button"
+                        disabled={busyOrderId === order.id}
+                        onClick={() => void handleCancelReservation(order)}
+                        className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-rose-300 bg-white px-4 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        Cancel Reservation
+                      </button>
+                    )}
+                  </div>
                 </div>
               )
             })
