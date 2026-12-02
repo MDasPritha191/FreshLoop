@@ -6,8 +6,11 @@
 ---
 
 ## Current Status
-- **Completed Stage:** Stage 1 — Workspace & App Foundation (Verified)
-- **Next Stage:** Stage 2 — Supabase Setup, Auth & Core Organization Tables (`profiles`, `shops`, `shop_members`, `food_banks`, `admin` moderation)
+- **Completed Stages:**
+  - Stage 1 — Workspace & App Foundation (Verified & Pushed)
+  - Stage 2 — Supabase Setup, Auth & Core Organization Tables (Tested & Verified across all 4 roles: Admin, Shopkeeper, Food Bank, Customer)
+- **Active Stage:** Stage 3 — Module 1: Digital Hal-Khata (Up Next)
+- **Next Stage:** Stage 4 — Module 2: Expiry Monitoring & Automated Risk Alerts
 
 ---
 
@@ -15,31 +18,30 @@
 
 ### Stage 0 — Architecture & Planning
 - Reviewed requirements for Bangladesh-focused food waste prevention and redistribution.
-- Finalized core design decisions:
-  - Shop-owned inventory (`shops` + `shop_members`) for future multi-staff support.
-  - Manual admin verification for food banks (`pending` -> `verified` / `rejected`).
-  - Configurable expiry warning thresholds with hard database/UI lockouts for expired items.
-  - Two-step stock accounting (`physical_quantity` vs. `reserved_quantity`) with safe pickup deduction and hold release.
-  - Honest Impact Analytics separating verified completed totals from clearly labeled estimates.
-  - Dedicated `admin` role for verification, shop review, and moderation reports.
+- Finalized shop-owned inventory (`shops` + `shop_members`), manual food bank verification, configurable expiry thresholds with expired-stock lockouts, two-step stock accounting, honest impact analytics, and `admin` moderation role.
 
 ### Stage 1 — Workspace & App Foundation
-- Verified local toolchain: Node.js (`v24.15.0`), npm (`11.12.1`), Git (`2.50.1`).
-- Scaffolded Vite + React 19 + TypeScript project in `e:\freshloop`.
-- Installed and configured Tailwind CSS v4 (`@tailwindcss/vite`), `react-router-dom`, and `lucide-react`.
-- Updated `.gitignore` to ignore `.env`, `.env.*` (except `.env.example`), `*.local`, `node_modules`, and `dist`.
-- Created `.env.example` template for public Supabase keys.
-- Built folder structure (`src/features/*`, `src/components/layout/`, `src/pages/`, `src/lib/`, `src/types/`, `src/context/`, `supabase/migrations/`).
-- Built responsive starter app shell (`Layout`, `Navbar`, `HomePage`, `StagePlaceholderPage`, `App.tsx`) with honest Stage 1 route placeholders.
-- Verified `npm run build` (`tsc -b && vite build`), `npm run lint` (`oxlint`: 0 warnings, 0 errors), and local Vite dev server startup (`VITE v8.4.1 ready`).
+- Verified local toolchain (`Node.js`, `npm`, `Git`), scaffolded Vite + React + TypeScript + Tailwind CSS, built starter shell, verified `npm run build` & `npm run lint`, and pushed initial checkpoint to GitHub.
+
+### Stage 2 — Supabase Auth & Organization Tables (Tested & Verified)
+- Installed `@supabase/supabase-js` and configured git-ignored `.env.local`.
+- Created [supabase/migrations/001_stage2_auth_orgs.sql](supabase/migrations/001_stage2_auth_orgs.sql) with:
+  - `profiles` table + `handle_new_user()` trigger blocking `admin` on public signup + `prevent_profile_role_self_escalation()` trigger.
+  - `shops` & `shop_members` tables + `auto_add_shop_owner()` trigger + `protect_shop_status()` trigger.
+  - `food_banks` table (default `pending`) + `protect_food_bank_verification()` trigger.
+  - Explicit least-privilege `GRANT`s for `authenticated`, `SECURITY DEFINER` RLS helpers (`current_user_role`, `is_admin`, `is_shop_member`, `is_shop_owner`), and Row Level Security enabled on all 4 tables.
+- Built `src/lib/supabase.ts`, `src/types/database.ts`, `src/context/AuthContext.tsx`, `ProtectedRoute`, `AuthForm`/`AuthPage`, `ShopOnboarding`/`ShopDashboardPage`, `FoodBankOnboarding`/`RedistributionPage`, `MarketplacePage`, and `AdminDashboard`/`AdminPage`.
+- Verified live in browser across all 4 roles: Admin promotion & Food Bank approval, Shopkeeper shop setup & threshold updates, Food Bank pending -> verified flow, and Customer active shop view.
 
 ---
 
 ## Known Errors & Resolutions
-- Initial sandboxed `npm create` and `npm install` failed/timed out because the sandbox blocks outbound npm registry access; resolved by running package installation with network access enabled.
+- Sandbox network restriction required installing npm packages with network access enabled (`BypassSandbox`).
+- Supabase `onAuthStateChange` profile query race and hidden missing-profile errors fixed by moving profile fetching into a `session.user.id` effect in `AuthContext.tsx` and adding a diagnostic recovery card on `AuthPage.tsx`.
+- Fixed PostgreSQL `permission denied for table profiles` by adding explicit least-privilege `GRANT` statements for `authenticated` in `001_stage2_auth_orgs.sql`.
 
 ---
 
 ## Next Steps
-1. *(Optional)* Initialize Git and push Stage 1 checkpoint to GitHub.
-2. Begin **Stage 2**: Create Supabase project, configure `.env.local`, write SQL migration for `profiles`, `shops`, `shop_members`, and `food_banks` with Row Level Security, and implement Sign Up / Login + Admin verification flows.
+1. Build **Stage 3 — Module 1: Digital Hal-Khata** (`categories`, `products`, `inventory_batches`, `sales_transactions`, `record_halkhata_sale` RPC, and mobile-first Shopkeeper Hal-Khata workspace).
+2. Run `002_stage3_digital_halkhata.sql` in Supabase SQL Editor and test end-to-end in the browser.

@@ -8,6 +8,9 @@ import {
 } from 'lucide-react'
 import type { ComponentType } from 'react'
 import { Link } from 'react-router-dom'
+import { getDefaultRouteForRole } from '../lib/roleRoutes'
+import { SupabaseConfigBanner } from '../components/common/SupabaseConfigBanner'
+import { useAuth } from '../context/useAuth'
 
 interface ModuleCard {
   title: string
@@ -69,14 +72,18 @@ const MODULES: ModuleCard[] = [
 ]
 
 /**
- * Landing overview page for FreshLoop Stage 1 foundation.
+ * Landing overview page for FreshLoop.
  */
 export function HomePage() {
+  const { user, profile } = useAuth()
+
   return (
     <div className="space-y-10">
+      <SupabaseConfigBanner />
+
       <section className="rounded-2xl border border-emerald-200 bg-white p-6 shadow-xs sm:p-10">
         <div className="inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
-          Stage 1 Foundation Active · Aethermind 2026
+          Stage 2 Active · Supabase Auth &amp; Role Verification
         </div>
         <h1 className="mt-4 text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">
           Connecting Bangladesh&apos;s grocery shops, budget shoppers, and verified food banks.
@@ -88,33 +95,37 @@ export function HomePage() {
         </p>
 
         <div className="mt-6 flex flex-wrap gap-3">
+          {user && profile ? (
+            <Link
+              to={getDefaultRouteForRole(profile.role)}
+              className="rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
+            >
+              Open My {profile.role.replace('_', ' ')} Dashboard
+            </Link>
+          ) : (
+            <Link
+              to="/auth"
+              className="rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
+            >
+              Sign In or Create Account
+            </Link>
+          )}
           <Link
             to="/marketplace"
-            className="rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
-          >
-            Explore Discount Market
-          </Link>
-          <Link
-            to="/shop"
             className="rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50"
           >
-            Shopkeeper Hal-Khata
+            Explore Discount Market
           </Link>
         </div>
       </section>
 
       <section className="space-y-4">
-        <div className="flex flex-col justify-between gap-1 sm:flex-row sm:items-end">
-          <div>
-            <h2 className="text-xl font-semibold text-slate-900">Planned Core Modules</h2>
-            <p className="text-sm text-slate-600">
-              Each module will be connected to real Supabase PostgreSQL tables and Row Level
-              Security step by step.
-            </p>
-          </div>
-          <span className="text-xs font-medium text-amber-700">
-            Note: No mock data — live features start in Stage 2
-          </span>
+        <div>
+          <h2 className="text-xl font-semibold text-slate-900">Platform Modules</h2>
+          <p className="text-sm text-slate-600">
+            Stage 2 connects real Supabase Auth, Shop registration, Food Bank verification, and
+            Admin moderation.
+          </p>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

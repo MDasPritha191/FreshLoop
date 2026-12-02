@@ -18,7 +18,7 @@ export function Layout({ children }: LayoutProps) {
       <footer className="border-t border-slate-200 bg-white">
         <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-2 px-4 py-5 text-xs text-slate-500 sm:flex-row sm:items-center sm:px-6">
           <p>FreshLoop · Aethermind 2026 · Smart Food Waste Prevention for Bangladesh</p>
-          <p>Stage 1 Foundation Shell · Currency: BDT (৳)</p>
+          <p>Stage 2 · Supabase Auth &amp; Role Verification · Currency: BDT (৳)</p>
         </div>
       </footer>
     </div>
