@@ -4,8 +4,8 @@ import { Layout } from './components/layout/Layout'
 import { AuthProvider } from './context/AuthContext'
 import { AdminPage } from './pages/AdminPage'
 import { AuthPage } from './pages/AuthPage'
+import { CustomerDashboardPage } from './pages/CustomerDashboardPage'
 import { HomePage } from './pages/HomePage'
-import { MarketplacePage } from './pages/MarketplacePage'
 import { RedistributionPage } from './pages/RedistributionPage'
 import { ShopDashboardPage } from './pages/ShopDashboardPage'
 import { StagePlaceholderPage } from './pages/StagePlaceholderPage'
@@ -21,7 +21,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={<HomePage />} />
             <Route path="/auth" element={<AuthPage />} />
-            <Route path="/marketplace" element={<MarketplacePage />} />
+            <Route path="/marketplace" element={<CustomerDashboardPage />} />
             <Route path="/redistribution" element={<RedistributionPage />} />
             <Route
               path="/shop"

@@ -1,9 +1,11 @@
-import { AlertTriangle, BookOpen, Loader2, Package, Settings, ShoppingCart } from 'lucide-react'
+import { AlertTriangle, BookOpen, Loader2, Package, Settings, ShoppingCart, Tag } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import type {
   BatchRiskAction,
   Category,
+  DiscountListing,
+  DiscountOrder,
   InventoryBatch,
   Product,
   SalesTransaction,
@@ -11,6 +13,7 @@ import type {
 } from '../../types/database'
 import { ExpiryRiskRadarPanel } from '../expiry-risk/ExpiryRiskRadarPanel'
 import { assessBatchesRisk } from '../expiry-risk/riskPredictionEngine'
+import { ShopDealsPanel, type ShopDiscountOrderRow } from '../marketplace/ShopDealsPanel'
 import { LedgerSummaryCards, type SummaryCardKey } from './LedgerSummaryCards'
 import { ProductsAndBatchesPanel } from './ProductsAndBatchesPanel'
 import { QuickSalePanel } from './QuickSalePanel'
@@ -29,16 +32,27 @@ interface HalKhataSnapshot {
   batches: InventoryBatch[]
   sales: SalesTransaction[]
   riskActions: BatchRiskAction[]
+  listings: DiscountListing[]
+  orders: ShopDiscountOrderRow[]
   error: string | null
 }
 
 async function loadHalKhataSnapshot(shopId: string): Promise<HalKhataSnapshot> {
   const client = supabase
   if (!client) {
-    return { categories: [], products: [], batches: [], sales: [], riskActions: [], error: null }
+    return {
+      categories: [],
+      products: [],
+      batches: [],
+      sales: [],
+      riskActions: [],
+      listings: [],
+      orders: [],
+      error: null,
+    }
   }
 
-  const [catRes, prodRes, batchRes, salesRes, riskRes] = await Promise.all([
+  const [catRes, prodRes, batchRes, salesRes, riskRes, listRes, orderRes] = await Promise.all([
     client.from('categories').select('*').order('name', { ascending: true }),
     client.from('products').select('*').eq('shop_id', shopId).order('name', { ascending: true }),
     client
@@ -58,7 +72,32 @@ async function loadHalKhataSnapshot(shopId: string): Promise<HalKhataSnapshot> {
       .eq('shop_id', shopId)
       .order('created_at', { ascending: false })
       .limit(100),
+    client
+      .from('discount_listings')
+      .select('*')
+      .eq('shop_id', shopId)
+      .order('created_at', { ascending: false }),
+    client
+      .from('discount_orders')
+      .select('*, customer:profiles!customer_id(full_name, phone)')
+      .eq('shop_id', shopId)
+      .order('created_at', { ascending: false })
+      .limit(100),
   ])
+
+  const rawOrders = (orderRes.data ?? []) as Array<
+    DiscountOrder & {
+      customer:
+        | { full_name: string; phone: string | null }
+        | Array<{ full_name: string; phone: string | null }>
+        | null
+    }
+  >
+
+  const orders: ShopDiscountOrderRow[] = rawOrders.map((o) => ({
+    ...o,
+    customer: Array.isArray(o.customer) ? (o.customer[0] ?? null) : o.customer,
+  }))
 
   const error =
     catRes.error?.message ??
@@ -66,6 +105,8 @@ async function loadHalKhataSnapshot(shopId: string): Promise<HalKhataSnapshot> {
     batchRes.error?.message ??
     salesRes.error?.message ??
     riskRes.error?.message ??
+    listRes.error?.message ??
+    orderRes.error?.message ??
     null
 
   return {
@@ -74,14 +115,16 @@ async function loadHalKhataSnapshot(shopId: string): Promise<HalKhataSnapshot> {
     batches: (batchRes.data as InventoryBatch[] | null) ?? [],
     sales: (salesRes.data as SalesTransaction[] | null) ?? [],
     riskActions: (riskRes.data as BatchRiskAction[] | null) ?? [],
+    listings: (listRes.data as DiscountListing[] | null) ?? [],
+    orders,
     error,
   }
 }
 
-type HalKhataTab = 'stock' | 'sale' | 'risk' | 'ledger' | 'settings'
+type HalKhataTab = 'stock' | 'sale' | 'risk' | 'deals' | 'ledger' | 'settings'
 
 /**
- * Main mobile-first Shopkeeper workspace combining Digital Hal-Khata and Expiry & AI Risk Radar.
+ * Main mobile-first Shopkeeper workspace combining Digital Hal-Khata, Risk Radar, and Discount Deals.
  */
 export function HalKhataWorkspace({
   shop,
@@ -95,6 +138,8 @@ export function HalKhataWorkspace({
   const [batches, setBatches] = useState<InventoryBatch[]>([])
   const [sales, setSales] = useState<SalesTransaction[]>([])
   const [riskActions, setRiskActions] = useState<BatchRiskAction[]>([])
+  const [listings, setListings] = useState<DiscountListing[]>([])
+  const [orders, setOrders] = useState<ShopDiscountOrderRow[]>([])
   const [loadedShopId, setLoadedShopId] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
 
@@ -104,6 +149,8 @@ export function HalKhataWorkspace({
     setBatches(snapshot.batches)
     setSales(snapshot.sales)
     setRiskActions(snapshot.riskActions)
+    setListings(snapshot.listings)
+    setOrders(snapshot.orders)
     setLoadError(snapshot.error)
     setLoadedShopId(shopId)
   }, [])
@@ -131,7 +178,7 @@ export function HalKhataWorkspace({
     return (
       <div className="flex min-h-[30vh] items-center justify-center text-sm text-slate-600">
         <Loader2 className="mr-2 h-5 w-5 animate-spin text-emerald-600" />
-        Loading Digital Hal-Khata &amp; Risk Radar...
+        Loading Digital Hal-Khata &amp; Marketplace...
       </div>
     )
   }
@@ -150,6 +197,7 @@ export function HalKhataWorkspace({
   }).filter((a) => a.riskLevel !== 'Low Risk')
 
   const riskAlertCount = atRiskAssessments.length
+  const pendingPickupCount = orders.filter((o) => o.status === 'reserved').length
 
   const tabs: {
     id: HalKhataTab
@@ -164,6 +212,12 @@ export function HalKhataWorkspace({
       label: 'Expiry & AI Risk Radar',
       icon: AlertTriangle,
       badgeCount: riskAlertCount,
+    },
+    {
+      id: 'deals',
+      label: 'Discount Deals',
+      icon: Tag,
+      badgeCount: pendingPickupCount,
     },
     { id: 'ledger', label: `Sales Ledger (${sales.length})`, icon: BookOpen },
     { id: 'settings', label: 'Shop Settings', icon: Settings },
@@ -260,6 +314,19 @@ export function HalKhataWorkspace({
           riskActions={riskActions}
           onDataChanged={refreshData}
           onShopUpdated={onShopUpdated}
+          onOpenDealsTab={() => setActiveTab('deals')}
+        />
+      )}
+
+      {activeTab === 'deals' && (
+        <ShopDealsPanel
+          shop={shop}
+          products={products}
+          batches={batches}
+          riskActions={riskActions}
+          listings={listings}
+          orders={orders}
+          onDataChanged={refreshData}
         />
       )}
 

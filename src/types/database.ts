@@ -9,6 +9,8 @@ export type BatchStatus = 'active' | 'depleted' | 'expired'
 export type PaymentMethod = 'cash' | 'bkash' | 'nagad' | 'card' | 'due'
 export type RiskActionType = 'markdown_queued' | 'donation_queued' | 'discarded_expired'
 export type RiskActionStatus = 'queued' | 'published' | 'completed' | 'cancelled'
+export type DiscountListingStatus = 'active' | 'paused' | 'sold_out' | 'expired' | 'cancelled'
+export type DiscountOrderStatus = 'reserved' | 'picked_up' | 'cancelled' | 'expired'
 
 export interface Profile {
   id: string
@@ -130,5 +132,43 @@ export interface BatchRiskAction {
   status: RiskActionStatus
   notes: string | null
   created_by: string
+  created_at: string
+}
+
+export interface DiscountListing {
+  id: string
+  shop_id: string
+  product_id: string
+  batch_id: string
+  risk_action_id: string | null
+  original_unit_price: number
+  discounted_unit_price: number
+  discount_percent: number
+  listed_quantity: number
+  claimed_quantity: number
+  pickup_deadline: string
+  pickup_instructions: string | null
+  status: DiscountListingStatus
+  created_by: string
+  created_at: string
+  updated_at: string
+}
+
+export interface DiscountOrder {
+  id: string
+  order_code: string
+  listing_id: string
+  shop_id: string
+  batch_id: string
+  customer_id: string
+  quantity: number
+  unit_price: number
+  total_amount: number
+  status: DiscountOrderStatus
+  pickup_by: string
+  customer_note: string | null
+  confirmed_by: string | null
+  picked_up_at: string | null
+  cancelled_at: string | null
   created_at: string
 }

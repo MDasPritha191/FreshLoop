@@ -37,6 +37,7 @@ interface ExpiryRiskRadarPanelProps {
   riskActions: BatchRiskAction[]
   onDataChanged: () => Promise<void>
   onShopUpdated: () => Promise<void>
+  onOpenDealsTab: () => void
 }
 
 type RiskFilter = 'all_at_risk' | 'critical' | 'watch' | 'expired' | 'all'
@@ -72,6 +73,7 @@ export function ExpiryRiskRadarPanel({
   riskActions,
   onDataChanged,
   onShopUpdated,
+  onOpenDealsTab,
 }: ExpiryRiskRadarPanelProps) {
   const { user } = useAuth()
   const [filter, setFilter] = useState<RiskFilter>('all_at_risk')
@@ -248,9 +250,18 @@ export function ExpiryRiskRadarPanel({
       )}
 
       {actionSuccess && (
-        <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
-          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
-          <span>{actionSuccess}</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+          <span className="flex items-start gap-2">
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+            <span>{actionSuccess}</span>
+          </span>
+          <button
+            type="button"
+            onClick={onOpenDealsTab}
+            className="text-xs font-bold text-emerald-800 underline hover:text-emerald-950"
+          >
+            Open Discount Deals to Publish →
+          </button>
         </div>
       )}
 

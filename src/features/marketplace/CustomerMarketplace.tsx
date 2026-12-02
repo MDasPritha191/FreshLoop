@@ -1,0 +1,778 @@
+import {
+  CheckCircle2,
+  Clock,
+  Loader2,
+  MapPin,
+  Search,
+  ShoppingBag,
+  Tag,
+  X,
+} from 'lucide-react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
+import { useAuth } from '../../context/useAuth'
+import { supabase } from '../../lib/supabase'
+import type {
+  Category,
+  DiscountListing,
+  DiscountOrder,
+  InventoryBatch,
+  Product,
+  Shop,
+} from '../../types/database'
+import { formatBdt, formatProductSpec, getDaysUntilExpiry } from '../halkhata/halkhataUtils'
+
+interface MarketplaceListingRow extends DiscountListing {
+  product: Pick<
+    Product,
+    'id' | 'name' | 'unit' | 'package_size' | 'package_unit' | 'category_id'
+  > | null
+  batch: Pick<InventoryBatch, 'id' | 'batch_code' | 'available_quantity' | 'expiry_date' | 'status'> | null
+  shop: Pick<Shop, 'id' | 'name' | 'area' | 'address' | 'phone' | 'status'> | null
+}
+
+interface CustomerOrderRow extends DiscountOrder {
+  listing:
+    | (Pick<DiscountListing, 'id' | 'pickup_instructions' | 'product_id'> & {
+        product: Pick<Product, 'id' | 'name' | 'unit' | 'package_size' | 'package_unit'> | null
+      })
+    | null
+  shop: Pick<Shop, 'id' | 'name' | 'area' | 'address' | 'phone'> | null
+}
+
+interface MarketplaceSnapshot {
+  categories: Category[]
+  listings: MarketplaceListingRow[]
+  reservedSumsByListing: Record<string, number>
+  myOrders: CustomerOrderRow[]
+  fetchedAtMs: number
+  error: string | null
+}
+
+function unwrapOne<T>(val: T | T[] | null): T | null {
+  if (!val) return null
+  return Array.isArray(val) ? (val[0] ?? null) : val
+}
+
+async function loadMarketplaceSnapshot(userId: string): Promise<MarketplaceSnapshot> {
+  const client = supabase
+  if (!client) {
+    return {
+      categories: [],
+      listings: [],
+      reservedSumsByListing: {},
+      myOrders: [],
+      fetchedAtMs: Date.now(),
+      error: null,
+    }
+  }
+
+  const [catRes, listRes, ordersRes] = await Promise.all([
+    client.from('categories').select('*').order('name', { ascending: true }),
+    client
+      .from('discount_listings')
+      .select(
+        '*, product:products(id, name, unit, package_size, package_unit, category_id), batch:inventory_batches(id, batch_code, available_quantity, expiry_date, status), shop:shops(id, name, area, address, phone, status)',
+      )
+      .eq('status', 'active')
+      .order('created_at', { ascending: false }),
+    client
+      .from('discount_orders')
+      .select(
+        '*, listing:discount_listings(id, pickup_instructions, product_id, product:products(id, name, unit, package_size, package_unit)), shop:shops(id, name, area, address, phone)',
+      )
+      .eq('customer_id', userId)
+      .order('created_at', { ascending: false }),
+  ])
+
+  const rawListings = (listRes.data ?? []) as Array<
+    DiscountListing & {
+      product: MarketplaceListingRow['product'] | MarketplaceListingRow['product'][]
+      batch: MarketplaceListingRow['batch'] | MarketplaceListingRow['batch'][]
+      shop: MarketplaceListingRow['shop'] | MarketplaceListingRow['shop'][]
+    }
+  >
+
+  const listings: MarketplaceListingRow[] = rawListings.map((row) => ({
+    ...row,
+    product: unwrapOne(row.product),
+    batch: unwrapOne(row.batch),
+    shop: unwrapOne(row.shop),
+  }))
+
+  const rawOrders = (ordersRes.data ?? []) as Array<
+    DiscountOrder & {
+      listing:
+        | (Pick<DiscountListing, 'id' | 'pickup_instructions' | 'product_id'> & {
+            product:
+              | Pick<Product, 'id' | 'name' | 'unit' | 'package_size' | 'package_unit'>
+              | Pick<Product, 'id' | 'name' | 'unit' | 'package_size' | 'package_unit'>[]
+              | null
+          })
+        | null
+      shop: CustomerOrderRow['shop'] | CustomerOrderRow['shop'][]
+    }
+  >
+
+  const myOrders: CustomerOrderRow[] = rawOrders.map((o) => {
+    const unwrappedListing = unwrapOne(o.listing)
+    return {
+      ...o,
+      listing: unwrappedListing
+        ? { ...unwrappedListing, product: unwrapOne(unwrappedListing.product) }
+        : null,
+      shop: unwrapOne(o.shop),
+    }
+  })
+
+  const error = catRes.error?.message ?? listRes.error?.message ?? ordersRes.error?.message ?? null
+
+  return {
+    categories: (catRes.data as Category[] | null) ?? [],
+    listings,
+    reservedSumsByListing: {},
+    myOrders,
+    fetchedAtMs: Date.now(),
+    error,
+  }
+}
+
+type MarketTab = 'deals' | 'reservations'
+type SortOption = 'expiring_soon' | 'highest_discount' | 'lowest_price'
+
+/**
+ * Customer Smart Discount Marketplace & Reservations workspace.
+ */
+export function CustomerMarketplace() {
+  const { user, profile } = useAuth()
+  const [activeTab, setActiveTab] = useState<MarketTab>('deals')
+  const [categories, setCategories] = useState<Category[]>([])
+  const [listings, setListings] = useState<MarketplaceListingRow[]>([])
+  const [myOrders, setMyOrders] = useState<CustomerOrderRow[]>([])
+  const [snapshotNowMs, setSnapshotNowMs] = useState<number>(0)
+  const [loadedUserId, setLoadedUserId] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+
+  const [selectedCategoryId, setSelectedCategoryId] = useState('all')
+  const [searchTerm, setSearchTerm] = useState('')
+  const [sortBy, setSortBy] = useState<SortOption>('expiring_soon')
+
+  // Reservation draft state
+  const [reservingListing, setReservingListing] = useState<MarketplaceListingRow | null>(null)
+  const [reserveQty, setReserveQty] = useState('1')
+  const [reserveNote, setReserveNote] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [busyOrderId, setBusyOrderId] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null)
+
+  const applySnapshot = useCallback((uid: string, snap: MarketplaceSnapshot) => {
+    setCategories(snap.categories)
+    setListings(snap.listings)
+    setMyOrders(snap.myOrders)
+    setSnapshotNowMs(snap.fetchedAtMs)
+    setLoadError(snap.error)
+    setLoadedUserId(uid)
+  }, [])
+
+  const refreshMarket = useCallback(async () => {
+    if (!user) return
+    const snap = await loadMarketplaceSnapshot(user.id)
+    applySnapshot(user.id, snap)
+  }, [applySnapshot, user])
+
+  useEffect(() => {
+    if (!user || !supabase) return
+    let active = true
+    void loadMarketplaceSnapshot(user.id).then((snap) => {
+      if (!active) return
+      applySnapshot(user.id, snap)
+    })
+    return () => {
+      active = false
+    }
+  }, [applySnapshot, user])
+
+  if (!user) {
+    return (
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs sm:p-8">
+        <div className="flex items-center gap-3">
+          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+            <ShoppingBag className="h-6 w-6" />
+          </span>
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900">Smart Discount Marketplace</h1>
+            <p className="text-sm text-slate-600">
+              Sign in as a Customer to browse real near-expiry grocery discounts in BDT (৳) and
+              reserve items for shop pickup.
+            </p>
+          </div>
+        </div>
+        <Link
+          to="/auth"
+          className="mt-5 inline-flex rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
+        >
+          Sign In / Create Customer Account
+        </Link>
+      </div>
+    )
+  }
+
+  const loading = loadedUserId !== user.id
+  const categoryMap = new Map(categories.map((c) => [c.id, c]))
+
+  // Filter out expired batches, past deadlines, or zero-stock listings
+  const liveDeals = listings
+    .filter((deal) => {
+      if (!deal.product || !deal.batch || !deal.shop) return false
+      if (deal.shop.status !== 'active') return false
+      if (deal.batch.status !== 'active') return false
+      if (getDaysUntilExpiry(deal.batch.expiry_date) < 0) return false
+      if (new Date(deal.pickup_deadline).getTime() <= snapshotNowMs) return false
+      const remaining = Math.min(
+        Number(deal.batch.available_quantity),
+        Math.max(Number(deal.listed_quantity) - Number(deal.claimed_quantity ?? 0), 0),
+      )
+      if (remaining <= 0) return false
+
+      const matchesCat =
+        selectedCategoryId === 'all' || deal.product.category_id === selectedCategoryId
+      const q = searchTerm.trim().toLowerCase()
+      const matchesSearch =
+        q === '' ||
+        deal.product.name.toLowerCase().includes(q) ||
+        deal.shop.name.toLowerCase().includes(q) ||
+        deal.shop.area.toLowerCase().includes(q)
+      return matchesCat && matchesSearch
+    })
+    .sort((a, b) => {
+      if (sortBy === 'highest_discount') {
+        return Number(b.discount_percent) - Number(a.discount_percent)
+      }
+      if (sortBy === 'lowest_price') {
+        return Number(a.discounted_unit_price) - Number(b.discounted_unit_price)
+      }
+      return (a.batch?.expiry_date ?? '').localeCompare(b.batch?.expiry_date ?? '')
+    })
+
+  const openReserve = (deal: MarketplaceListingRow) => {
+    setActionError(null)
+    setActionSuccess(null)
+    setReservingListing(deal)
+    setReserveQty('1')
+    setReserveNote('')
+  }
+
+  const handleConfirmReserve = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!supabase || !reservingListing || !reservingListing.batch || !reservingListing.product) {
+      return
+    }
+
+    setActionError(null)
+    setActionSuccess(null)
+    const qty = Number(reserveQty)
+    const maxAvail = Math.min(
+      Number(reservingListing.batch.available_quantity),
+      Math.max(Number(reservingListing.listed_quantity) - Number(reservingListing.claimed_quantity ?? 0), 0),
+    )
+
+    if (!Number.isFinite(qty) || qty <= 0 || qty > maxAvail) {
+      setActionError(`Please enter a quantity between 0 and ${maxAvail} ${reservingListing.product.unit}.`)
+      return
+    }
+
+    setSubmitting(true)
+    try {
+      const { data, error } = await supabase.rpc('reserve_discount_order', {
+        p_listing_id: reservingListing.id,
+        p_quantity: qty,
+        p_customer_note: reserveNote.trim() || null,
+      })
+
+      if (error) {
+        setActionError(error.message)
+        return
+      }
+
+      const createdOrder = data as DiscountOrder | null
+      setReservingListing(null)
+      setActionSuccess(
+        `Reserved! Order ${createdOrder?.order_code ?? ''} holds ${qty} ${
+          reservingListing.product.unit
+        } of ${reservingListing.product.name}. Pay ${formatBdt(
+          qty * Number(reservingListing.discounted_unit_price),
+        )} at pickup.`,
+      )
+      await refreshMarket()
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const handleCancelReservation = async (order: CustomerOrderRow) => {
+    if (!supabase) return
+    setBusyOrderId(order.id)
+    setActionError(null)
+    setActionSuccess(null)
+
+    const { error } = await supabase.rpc('cancel_discount_order', {
+      p_order_id: order.id,
+    })
+
+    setBusyOrderId(null)
+    if (error) {
+      setActionError(error.message)
+      return
+    }
+    setActionSuccess(`Cancelled reservation ${order.order_code} and released stock back to the shop.`)
+    await refreshMarket()
+  }
+
+  const activeReservationCount = myOrders.filter((o) => o.status === 'reserved').length
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+          <div className="flex items-center gap-3">
+            <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+              <ShoppingBag className="h-6 w-6" />
+            </span>
+            <div>
+              <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
+                Smart Discount Marketplace
+              </h1>
+              <p className="text-xs text-slate-600 sm:text-sm">
+                Welcome, {profile?.full_name || profile?.email}. Reserve near-expiry groceries at
+                BDT (৳) discounts and pay at shop pickup.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveTab('deals')}
+              className={`rounded-xl border px-4 py-2 text-xs font-semibold transition-colors sm:text-sm ${
+                activeTab === 'deals'
+                  ? 'border-emerald-600 bg-emerald-600 text-white'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              Browse Live Deals ({liveDeals.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('reservations')}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-xs font-semibold transition-colors sm:text-sm ${
+                activeTab === 'reservations'
+                  ? 'border-emerald-600 bg-emerald-600 text-white'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              My Reservations ({myOrders.length})
+              {activeReservationCount > 0 && (
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[11px] font-bold ${
+                    activeTab === 'reservations'
+                      ? 'bg-white text-emerald-700'
+                      : 'bg-amber-100 text-amber-900'
+                  }`}
+                >
+                  {activeReservationCount}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {loadError && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+          {loadError}
+        </div>
+      )}
+
+      {actionError && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+          {actionError}
+        </div>
+      )}
+
+      {actionSuccess && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+          <span className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
+            {actionSuccess}
+          </span>
+          {activeTab === 'deals' && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('reservations')}
+              className="text-xs font-bold text-emerald-800 underline"
+            >
+              View My Reservations
+            </button>
+          )}
+        </div>
+      )}
+
+      {loading ? (
+        <div className="flex min-h-[25vh] items-center justify-center text-sm text-slate-600">
+          <Loader2 className="mr-2 h-5 w-5 animate-spin text-emerald-600" />
+          Loading marketplace...
+        </div>
+      ) : activeTab === 'deals' ? (
+        <div className="space-y-5">
+          {/* Filters & Search */}
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <div className="relative flex-1">
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Search item, shop name, or neighborhood..."
+                className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pr-3 pl-9 text-sm"
+              />
+            </div>
+
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as SortOption)}
+              className="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm"
+            >
+              <option value="expiring_soon">Sort: Expiring Soonest</option>
+              <option value="highest_discount">Sort: Highest Discount %</option>
+              <option value="lowest_price">Sort: Lowest Price (৳)</option>
+            </select>
+          </div>
+
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            <button
+              type="button"
+              onClick={() => setSelectedCategoryId('all')}
+              className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-semibold ${
+                selectedCategoryId === 'all'
+                  ? 'border-emerald-600 bg-emerald-600 text-white'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              All Categories
+            </button>
+            {categories.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setSelectedCategoryId(cat.id)}
+                className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-semibold ${
+                  selectedCategoryId === cat.id
+                    ? 'border-emerald-600 bg-emerald-600 text-white'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                {cat.name}
+              </button>
+            ))}
+          </div>
+
+          {/* Reservation Drawer */}
+          {reservingListing && reservingListing.product && reservingListing.batch && (
+            <form
+              onSubmit={handleConfirmReserve}
+              className="rounded-2xl border border-emerald-300 bg-white p-5 shadow-sm"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    Reserve {reservingListing.product.name}
+                  </h2>
+                  <p className="text-xs text-slate-600">
+                    {reservingListing.shop?.name} ({reservingListing.shop?.area}) ·{' '}
+                    {formatBdt(Number(reservingListing.discounted_unit_price))}/
+                    {reservingListing.product.unit}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReservingListing(null)}
+                  className="rounded p-1 text-slate-500 hover:bg-slate-100"
+                  aria-label="Close reservation drawer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">
+                    Quantity ({reservingListing.product.unit}, max{' '}
+                    {Math.min(
+                      Number(reservingListing.batch.available_quantity),
+                      Math.max(
+                        Number(reservingListing.listed_quantity) -
+                          Number(reservingListing.claimed_quantity ?? 0),
+                        0,
+                      ),
+                    )}
+                    )
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min="0.001"
+                    max={Math.min(
+                      Number(reservingListing.batch.available_quantity),
+                      Math.max(
+                        Number(reservingListing.listed_quantity) -
+                          Number(reservingListing.claimed_quantity ?? 0),
+                        0,
+                      ),
+                    )}
+                    step="0.001"
+                    value={reserveQty}
+                    onChange={(e) => setReserveQty(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">
+                    Pickup Note (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={reserveNote}
+                    onChange={(e) => setReserveNote(e.target.value)}
+                    placeholder="e.g., Will arrive around 6:30 PM"
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="mt-4 flex flex-col justify-between gap-3 rounded-xl bg-slate-50 p-3.5 sm:flex-row sm:items-center">
+                <div>
+                  <span className="text-xs text-slate-500">Total Payable at Pickup</span>
+                  <p className="text-xl font-bold text-emerald-700">
+                    {formatBdt(
+                      (Number(reserveQty) || 0) * Number(reservingListing.discounted_unit_price),
+                    )}
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                  >
+                    {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    Confirm Reservation
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReservingListing(null)}
+                    className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-medium text-slate-700"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            </form>
+          )}
+
+          {/* Deal Cards */}
+          {liveDeals.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
+              <p className="font-semibold text-slate-900">No active discount deals right now</p>
+              <p className="mt-1 text-sm text-slate-500">
+                Shopkeepers can publish near-expiry discounts from their Shop Hal-Khata → Discount
+                Deals tab.
+              </p>
+            </div>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {liveDeals.map((deal) => {
+                if (!deal.product || !deal.batch || !deal.shop) return null
+                const category = categoryMap.get(deal.product.category_id)
+                const daysLeft = getDaysUntilExpiry(deal.batch.expiry_date)
+                const availableNow = Math.min(
+                  Number(deal.batch.available_quantity),
+                  Math.max(Number(deal.listed_quantity) - Number(deal.claimed_quantity ?? 0), 0),
+                )
+
+                return (
+                  <div
+                    key={deal.id}
+                    className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-700">
+                          {category?.name ?? 'Grocery'}
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800">
+                          <Tag className="h-3 w-3" />
+                          {Number(deal.discount_percent)}% OFF
+                        </span>
+                      </div>
+
+                      <h3 className="mt-3 text-base font-bold text-slate-900">
+                        {deal.product.name}
+                      </h3>
+                      <p className="text-xs font-medium text-emerald-700">
+                        {formatProductSpec(deal.product)}
+                      </p>
+
+                      <div className="mt-3 flex items-baseline gap-2">
+                        <span className="text-2xl font-bold text-slate-900">
+                          {formatBdt(Number(deal.discounted_unit_price))}
+                        </span>
+                        <span className="text-sm text-slate-400 line-through">
+                          {formatBdt(Number(deal.original_unit_price))}
+                        </span>
+                        <span className="text-xs text-slate-500">/ {deal.product.unit}</span>
+                      </div>
+
+                      <div className="mt-3 space-y-1 text-xs text-slate-600">
+                        <p className="flex items-start gap-1.5">
+                          <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+                          <span>
+                            <strong>{deal.shop.name}</strong> · {deal.shop.area}
+                          </span>
+                        </p>
+                        <p className="flex items-center gap-1.5">
+                          <Clock className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                          <span>
+                            {daysLeft === 0
+                              ? 'Best before today'
+                              : `Expiry reminder: ${daysLeft}d left (${deal.batch.expiry_date})`}
+                          </span>
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          <strong>
+                            {availableNow} {deal.product.unit}
+                          </strong>{' '}
+                          left · Pickup by{' '}
+                          {new Date(deal.pickup_deadline).toLocaleString('en-BD', {
+                            dateStyle: 'short',
+                            timeStyle: 'short',
+                          })}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => openReserve(deal)}
+                      className="mt-4 w-full rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
+                    >
+                      Reserve Deal
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      ) : (
+        /* My Reservations Tab */
+        <div className="space-y-3">
+          {myOrders.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
+              <p className="font-semibold text-slate-900">No reservations yet</p>
+              <p className="mt-1 text-sm text-slate-500">
+                Browse live discount deals and reserve an item to see your pickup code here.
+              </p>
+            </div>
+          ) : (
+            myOrders.map((order) => {
+              const prod = order.listing?.product ?? null
+              const isReserved = order.status === 'reserved'
+
+              return (
+                <div
+                  key={order.id}
+                  className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:flex-row sm:items-center"
+                >
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-xs font-bold text-slate-900">
+                        {order.order_code}
+                      </span>
+                      <span className="text-base font-bold text-slate-900">
+                        {prod?.name ?? 'Discounted Item'}
+                      </span>
+                      {prod && (
+                        <span className="rounded bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+                          {formatProductSpec(prod)}
+                        </span>
+                      )}
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                          order.status === 'reserved'
+                            ? 'bg-amber-100 text-amber-900'
+                            : order.status === 'picked_up'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {order.status === 'reserved'
+                          ? 'Reserved — Ready for Pickup'
+                          : order.status === 'picked_up'
+                            ? 'Picked Up'
+                            : order.status}
+                      </span>
+                    </div>
+
+                    <p className="text-sm text-slate-700">
+                      Quantity:{' '}
+                      <strong>
+                        {Number(order.quantity)} {prod?.unit ?? 'units'}
+                      </strong>{' '}
+                      · Total Payable: <strong>{formatBdt(Number(order.total_amount))}</strong>
+                    </p>
+
+                    {order.shop && (
+                      <p className="text-xs text-slate-600">
+                        Shop: <strong>{order.shop.name}</strong> ({order.shop.area},{' '}
+                        {order.shop.address}) · {order.shop.phone}
+                      </p>
+                    )}
+
+                    {order.listing?.pickup_instructions && (
+                      <p className="text-xs text-slate-500">
+                        Instructions: {order.listing.pickup_instructions}
+                      </p>
+                    )}
+
+                    <p className="text-xs text-slate-500">
+                      Pickup deadline:{' '}
+                      {new Date(order.pickup_by).toLocaleString('en-BD', {
+                        dateStyle: 'medium',
+                        timeStyle: 'short',
+                      })}
+                    </p>
+                  </div>
+
+                  {isReserved && (
+                    <button
+                      type="button"
+                      disabled={busyOrderId === order.id}
+                      onClick={() => void handleCancelReservation(order)}
+                      className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-rose-300 bg-white px-4 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      Cancel Reservation
+                    </button>
+                  )}
+                </div>
+              )
+            })
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
