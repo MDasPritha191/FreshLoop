@@ -11,6 +11,13 @@ export type RiskActionType = 'markdown_queued' | 'donation_queued' | 'discarded_
 export type RiskActionStatus = 'queued' | 'published' | 'completed' | 'cancelled'
 export type DiscountListingStatus = 'active' | 'paused' | 'sold_out' | 'expired' | 'cancelled'
 export type DiscountOrderStatus = 'reserved' | 'picked_up' | 'cancelled' | 'expired'
+export type DonationOfferStatus = 'open' | 'fully_claimed' | 'closed' | 'expired'
+export type DonationClaimStatus =
+  | 'pending_approval'
+  | 'approved_reserved'
+  | 'collected'
+  | 'rejected'
+  | 'cancelled'
 
 export interface Profile {
   id: string
@@ -169,6 +176,42 @@ export interface DiscountOrder {
   customer_note: string | null
   confirmed_by: string | null
   picked_up_at: string | null
+  cancelled_at: string | null
+  created_at: string
+}
+
+export interface DonationOffer {
+  id: string
+  shop_id: string
+  product_id: string
+  batch_id: string
+  risk_action_id: string | null
+  offered_quantity: number
+  claimed_quantity: number
+  estimated_retail_value: number
+  collection_deadline: string
+  pickup_instructions: string | null
+  status: DonationOfferStatus
+  created_by: string
+  created_at: string
+  updated_at: string
+}
+
+export interface DonationClaim {
+  id: string
+  claim_code: string
+  offer_id: string
+  shop_id: string
+  batch_id: string
+  food_bank_id: string
+  requested_by: string
+  quantity: number
+  status: DonationClaimStatus
+  pickup_window_note: string | null
+  approved_by: string | null
+  approved_at: string | null
+  collected_by: string | null
+  collected_at: string | null
   cancelled_at: string | null
   created_at: string
 }

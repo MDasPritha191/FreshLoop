@@ -18,6 +18,7 @@ import type {
   DiscountListing,
   DiscountListingStatus,
   DiscountOrder,
+  DonationOffer,
   InventoryBatch,
   Product,
   Shop,
@@ -35,6 +36,7 @@ interface ShopDealsPanelProps {
   riskActions: BatchRiskAction[]
   listings: DiscountListing[]
   orders: ShopDiscountOrderRow[]
+  donationOffers: DonationOffer[]
   onDataChanged: () => Promise<void>
 }
 
@@ -75,6 +77,7 @@ export function ShopDealsPanel({
   riskActions,
   listings,
   orders,
+  donationOffers,
   onDataChanged,
 }: ShopDealsPanelProps) {
   const { user } = useAuth()
@@ -88,11 +91,20 @@ export function ShopDealsPanel({
   const [pickupInstructions, setPickupInstructions] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [editingListingId, setEditingListingId] = useState<string | null>(null)
+  const [editingListingQty, setEditingListingQty] = useState('')
+  const [showPastListings, setShowPastListings] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [successMsg, setSuccessMsg] = useState<string | null>(null)
 
   const productMap = new Map(products.map((p) => [p.id, p]))
   const batchMap = new Map(batches.map((b) => [b.id, b]))
+
+  const activeListingByBatch = new Map(
+    listings
+      .filter((l) => l.status === 'active' || l.status === 'paused')
+      .map((l) => [l.batch_id, l]),
+  )
 
   const eligibleBatches = batches.filter(
     (b) =>
@@ -100,6 +112,8 @@ export function ShopDealsPanel({
       getDaysUntilExpiry(b.expiry_date) >= 0 &&
       Number(b.available_quantity) > 0,
   )
+
+  const publishableBatches = eligibleBatches.filter((b) => !activeListingByBatch.has(b.id))
 
   const queuedMarkdowns = riskActions.filter((act) => {
     if (act.action_type !== 'markdown_queued' || act.status !== 'queued') return false
@@ -137,11 +151,11 @@ export function ShopDealsPanel({
   }
 
   const activeBatch =
-    eligibleBatches.find((b) => b.id === selectedBatchId) ?? eligibleBatches[0] ?? null
+    publishableBatches.find((b) => b.id === selectedBatchId) ?? publishableBatches[0] ?? null
   const activeProduct = activeBatch ? productMap.get(activeBatch.product_id) ?? null : null
 
   const handleBatchSwitch = (nextBatchId: string) => {
-    const target = eligibleBatches.find((b) => b.id === nextBatchId)
+    const target = publishableBatches.find((b) => b.id === nextBatchId)
     if (!target) return
     setSelectedBatchId(nextBatchId)
     setRiskActionId(null)
@@ -295,6 +309,36 @@ export function ShopDealsPanel({
     setError(null)
     setSuccessMsg(null)
 
+    const existing = activeListingByBatch.get(batch.id)
+    if (existing) {
+      const minQty = Number(existing.claimed_quantity ?? 0)
+      const maxQty = minQty + Number(batch.available_quantity)
+      const nextQty = Math.min(Math.max(Number(act.quantity_flagged) + minQty, minQty), maxQty)
+
+      const { error: updErr } = await supabase
+        .from('discount_listings')
+        .update({ listed_quantity: nextQty })
+        .eq('id', existing.id)
+
+      if (updErr) {
+        setBusyId(null)
+        setError(updErr.message)
+        return
+      }
+
+      await supabase
+        .from('batch_risk_actions')
+        .update({ status: 'published' })
+        .eq('id', act.id)
+
+      setBusyId(null)
+      setSuccessMsg(
+        `Updated existing ${prod.name} (${batch.batch_code}) deal quantity to ${nextQty} ${prod.unit}.`,
+      )
+      await onDataChanged()
+      return
+    }
+
     const origPrice = Number(batch.selling_price_per_unit)
     const pct = act.recommended_discount_pct ?? 30
     const discPrice =
@@ -332,7 +376,40 @@ export function ShopDealsPanel({
     await onDataChanged()
   }
 
+  const handleSaveListingQty = async (
+    listing: DiscountListing,
+    batch: InventoryBatch | undefined,
+  ) => {
+    if (!supabase) return
+    const nextQty = Number(editingListingQty)
+    const minQty = Number(listing.claimed_quantity ?? 0)
+    const maxQty = minQty + Number(batch?.available_quantity ?? 0)
+    if (!Number.isFinite(nextQty) || nextQty <= 0 || nextQty < minQty || nextQty > maxQty) {
+      setError(`Listed quantity must be between ${Math.max(minQty, 0.001)} and ${maxQty}.`)
+      return
+    }
+    setBusyId(listing.id)
+    setError(null)
+    const { error: updateErr } = await supabase
+      .from('discount_listings')
+      .update({ listed_quantity: nextQty })
+      .eq('id', listing.id)
+    setBusyId(null)
+    if (updateErr) {
+      setError(updateErr.message)
+      return
+    }
+    setEditingListingId(null)
+    setSuccessMsg('Updated discount deal quantity.')
+    await onDataChanged()
+  }
+
   const listingMap = new Map(listings.map((l) => [l.id, l]))
+  const visibleListings = showPastListings
+    ? listings
+    : listings.filter((l) => l.status === 'active' || l.status === 'paused')
+  const hiddenPastListingsCount =
+    listings.length - listings.filter((l) => l.status === 'active' || l.status === 'paused').length
 
   return (
     <div className="space-y-6">
@@ -348,18 +425,25 @@ export function ShopDealsPanel({
 
         <button
           type="button"
-          disabled={eligibleBatches.length === 0}
+          disabled={publishableBatches.length === 0}
           onClick={() => {
             if (showPublishForm) {
               setShowPublishForm(false)
-            } else if (eligibleBatches[0]) {
-              openPublishForm(eligibleBatches[0])
+            } else if (publishableBatches[0]) {
+              openPublishForm(publishableBatches[0])
             }
           }}
+          title={
+            eligibleBatches.length > 0 && publishableBatches.length === 0
+              ? 'Each batch can only have one active deal at a time — edit quantity below'
+              : undefined
+          }
           className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Plus className="h-4 w-4" />
-          Publish Discount Deal
+          {eligibleBatches.length > 0 && publishableBatches.length === 0
+            ? 'All Batches Listed (Edit Qty Below)'
+            : 'Publish Discount Deal'}
         </button>
       </div>
 
@@ -412,15 +496,21 @@ export function ShopDealsPanel({
                       onClick={() => void handleQuickPublishQueued(batch, prod, act)}
                       className="rounded-lg bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
                     >
-                      {busyId === act.id ? 'Publishing...' : 'Publish Live Now'}
+                      {busyId === act.id
+                        ? 'Saving...'
+                        : activeListingByBatch.has(batch.id)
+                          ? 'Sync Qty to Active Deal'
+                          : 'Publish Live Now'}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => openPublishForm(batch, act)}
-                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-semibold text-slate-700 hover:bg-slate-50"
-                    >
-                      Edit
-                    </button>
+                    {!activeListingByBatch.has(batch.id) && (
+                      <button
+                        type="button"
+                        onClick={() => openPublishForm(batch, act)}
+                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        Edit
+                      </button>
+                    )}
                   </div>
                 </div>
               )
@@ -455,7 +545,7 @@ export function ShopDealsPanel({
                 onChange={(e) => handleBatchSwitch(e.target.value)}
                 className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
               >
-                {eligibleBatches.map((b) => {
+                {publishableBatches.map((b) => {
                   const p = productMap.get(b.product_id)
                   return (
                     <option key={b.id} value={b.id}>
@@ -666,20 +756,41 @@ export function ShopDealsPanel({
 
       {/* Shop's Discount Listings */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-        <div className="flex items-center gap-2">
-          <Tag className="h-5 w-5 text-emerald-700" />
-          <h3 className="text-base font-bold text-slate-900">
-            Your Marketplace Listings ({listings.length})
-          </h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Tag className="h-5 w-5 text-emerald-700" />
+            <h3 className="text-base font-bold text-slate-900">
+              Your Marketplace Listings ({visibleListings.length})
+            </h3>
+          </div>
+          {hiddenPastListingsCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowPastListings((prev) => !prev)}
+              className="text-xs font-semibold text-emerald-700 hover:underline"
+            >
+              {showPastListings
+                ? 'Hide Closed / Past History'
+                : `Show Closed / Past (${hiddenPastListingsCount})`}
+            </button>
+          )}
         </div>
 
-        {listings.length === 0 ? (
-          <p className="mt-3 text-sm text-slate-500">No marketplace discount listings published yet.</p>
+        {visibleListings.length === 0 ? (
+          <p className="mt-3 text-sm text-slate-500">No active marketplace discount listings right now.</p>
         ) : (
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            {listings.map((listing) => {
+            {visibleListings.map((listing) => {
               const prod = productMap.get(listing.product_id)
               const batch = batchMap.get(listing.batch_id)
+              const actualRemaining = Math.min(
+                Number(batch?.available_quantity ?? 0),
+                Math.max(Number(listing.listed_quantity) - Number(listing.claimed_quantity ?? 0), 0),
+              )
+              const alsoOpenInDonations = donationOffers.some(
+                (o) => o.batch_id === listing.batch_id && o.status === 'open',
+              )
+
               return (
                 <div
                   key={listing.id}
@@ -692,13 +803,20 @@ export function ShopDealsPanel({
                         {prod ? formatProductSpec(prod) : ''} · Batch {batch?.batch_code ?? ''}
                       </p>
                     </div>
-                    <span
-                      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold capitalize ${
-                        LISTING_STATUS_STYLES[listing.status]
-                      }`}
-                    >
-                      {listing.status.replace('_', ' ')}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {listing.status === 'active' && actualRemaining > 0 && (
+                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
+                          {actualRemaining} {prod?.unit} left
+                        </span>
+                      )}
+                      <span
+                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold capitalize ${
+                          LISTING_STATUS_STYLES[listing.status]
+                        }`}
+                      >
+                        {listing.status.replace('_', ' ')}
+                      </span>
+                    </div>
                   </div>
 
                   <div className="mt-3 flex flex-wrap items-baseline gap-2">
@@ -714,10 +832,17 @@ export function ShopDealsPanel({
                   </div>
 
                   <p className="mt-2 text-slate-600">
-                    Listed: <strong>{Number(listing.listed_quantity)} {prod?.unit}</strong> · Batch
-                    Avail: <strong>{Number(batch?.available_quantity ?? 0)}</strong> · Reserved:{' '}
+                    Listed: <strong>{Number(listing.listed_quantity)} {prod?.unit}</strong> · Claimed:{' '}
+                    <strong>{Number(listing.claimed_quantity ?? 0)}</strong> · Batch Avail:{' '}
+                    <strong>{Number(batch?.available_quantity ?? 0)}</strong> · Reserved:{' '}
                     <strong>{Number(batch?.reserved_quantity ?? 0)}</strong>
                   </p>
+                  {alsoOpenInDonations && (
+                    <p className="mt-1 rounded bg-sky-50 px-2 py-1 text-[11px] font-medium text-sky-800">
+                      Shared batch: also open in Food Bank Donations (both draw from the{' '}
+                      {Number(batch?.available_quantity ?? 0)} {prod?.unit} storage pool).
+                    </p>
+                  )}
                   <p className="mt-1 text-[11px] text-slate-500">
                     Pickup by:{' '}
                     {new Date(listing.pickup_deadline).toLocaleString('en-BD', {
@@ -726,40 +851,81 @@ export function ShopDealsPanel({
                     })}
                   </p>
 
-                  {(listing.status === 'active' || listing.status === 'paused') && (
-                    <div className="mt-3 flex gap-2">
-                      {listing.status === 'active' ? (
+                  {(listing.status === 'active' || listing.status === 'paused') &&
+                    (editingListingId === listing.id ? (
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <input
+                          type="number"
+                          min={Math.max(Number(listing.claimed_quantity ?? 0), 0.001)}
+                          max={
+                            Number(listing.claimed_quantity ?? 0) +
+                            Number(batch?.available_quantity ?? 0)
+                          }
+                          step="0.001"
+                          value={editingListingQty}
+                          onChange={(e) => setEditingListingQty(e.target.value)}
+                          className="w-24 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs"
+                        />
                         <button
                           type="button"
                           disabled={busyId === listing.id}
-                          onClick={() => void handleListingStatus(listing.id, 'paused')}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100"
+                          onClick={() => void handleSaveListingQty(listing, batch)}
+                          className="rounded-lg bg-emerald-600 px-2.5 py-1 font-semibold text-white hover:bg-emerald-700"
                         >
-                          <Pause className="h-3 w-3" />
-                          Pause
+                          Save Qty
                         </button>
-                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setEditingListingId(null)}
+                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-slate-700"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingListingId(listing.id)
+                            setEditingListingQty(String(listing.listed_quantity))
+                          }}
+                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100"
+                        >
+                          Edit Qty
+                        </button>
+                        {listing.status === 'active' ? (
+                          <button
+                            type="button"
+                            disabled={busyId === listing.id}
+                            onClick={() => void handleListingStatus(listing.id, 'paused')}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100"
+                          >
+                            <Pause className="h-3 w-3" />
+                            Pause
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busyId === listing.id}
+                            onClick={() => void handleListingStatus(listing.id, 'active')}
+                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-600 bg-white px-2.5 py-1 font-semibold text-emerald-700 hover:bg-emerald-50"
+                          >
+                            <Play className="h-3 w-3" />
+                            Resume
+                          </button>
+                        )}
                         <button
                           type="button"
                           disabled={busyId === listing.id}
-                          onClick={() => void handleListingStatus(listing.id, 'active')}
-                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-600 bg-white px-2.5 py-1 font-semibold text-emerald-700 hover:bg-emerald-50"
+                          onClick={() => void handleListingStatus(listing.id, 'cancelled')}
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1 font-semibold text-rose-700 hover:bg-rose-50"
                         >
-                          <Play className="h-3 w-3" />
-                          Resume
+                          <X className="h-3 w-3" />
+                          Cancel Deal
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        disabled={busyId === listing.id}
-                        onClick={() => void handleListingStatus(listing.id, 'cancelled')}
-                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1 font-semibold text-rose-700 hover:bg-rose-50"
-                      >
-                        <X className="h-3 w-3" />
-                        Cancel Deal
-                      </button>
-                    </div>
-                  )}
+                      </div>
+                    ))}
                 </div>
               )
             })}

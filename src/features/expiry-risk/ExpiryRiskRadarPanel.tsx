@@ -38,6 +38,7 @@ interface ExpiryRiskRadarPanelProps {
   onDataChanged: () => Promise<void>
   onShopUpdated: () => Promise<void>
   onOpenDealsTab: () => void
+  onOpenDonationsTab: () => void
 }
 
 type RiskFilter = 'all_at_risk' | 'critical' | 'watch' | 'expired' | 'all'
@@ -74,6 +75,7 @@ export function ExpiryRiskRadarPanel({
   onDataChanged,
   onShopUpdated,
   onOpenDealsTab,
+  onOpenDonationsTab,
 }: ExpiryRiskRadarPanelProps) {
   const { user } = useAuth()
   const [filter, setFilter] = useState<RiskFilter>('all_at_risk')
@@ -193,18 +195,36 @@ export function ExpiryRiskRadarPanel({
             ? Number((Number(item.batch.selling_price_per_unit) * (1 - discountPctNum / 100)).toFixed(2))
             : null
 
-        const { error } = await supabase.from('batch_risk_actions').insert({
-          shop_id: shop.id,
-          batch_id: item.batch.id,
-          product_id: item.product.id,
-          action_type: isMarkdown ? 'markdown_queued' : 'donation_queued',
-          recommended_discount_pct: discountPctNum,
-          suggested_price: suggestedPrice,
-          quantity_flagged: qtyNum,
-          status: 'queued',
-          notes: draft.notes.trim() || null,
-          created_by: user.id,
-        })
+        const actionType = isMarkdown ? 'markdown_queued' : 'donation_queued'
+        const existingQueued = riskActions.find(
+          (a) =>
+            a.batch_id === item.batch.id &&
+            a.action_type === actionType &&
+            a.status === 'queued',
+        )
+
+        const { error } = existingQueued
+          ? await supabase
+              .from('batch_risk_actions')
+              .update({
+                recommended_discount_pct: discountPctNum,
+                suggested_price: suggestedPrice,
+                quantity_flagged: qtyNum,
+                notes: draft.notes.trim() || null,
+              })
+              .eq('id', existingQueued.id)
+          : await supabase.from('batch_risk_actions').insert({
+              shop_id: shop.id,
+              batch_id: item.batch.id,
+              product_id: item.product.id,
+              action_type: actionType,
+              recommended_discount_pct: discountPctNum,
+              suggested_price: suggestedPrice,
+              quantity_flagged: qtyNum,
+              status: 'queued',
+              notes: draft.notes.trim() || null,
+              created_by: user.id,
+            })
 
         if (error) {
           setActionError(error.message)
@@ -255,13 +275,22 @@ export function ExpiryRiskRadarPanel({
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
             <span>{actionSuccess}</span>
           </span>
-          <button
-            type="button"
-            onClick={onOpenDealsTab}
-            className="text-xs font-bold text-emerald-800 underline hover:text-emerald-950"
-          >
-            Open Discount Deals to Publish →
-          </button>
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={onOpenDealsTab}
+              className="text-xs font-bold text-emerald-800 underline hover:text-emerald-950"
+            >
+              Discount Deals →
+            </button>
+            <button
+              type="button"
+              onClick={onOpenDonationsTab}
+              className="text-xs font-bold text-emerald-800 underline hover:text-emerald-950"
+            >
+              Food Bank Donations →
+            </button>
+          </div>
         </div>
       )}
 
@@ -465,8 +494,11 @@ export function ExpiryRiskRadarPanel({
                         className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
                       >
                         <Tag className="h-3.5 w-3.5" />
-                        Queue for Smart Discount ({item.recommendedDiscountPct}% off ·{' '}
-                        {formatBdt(item.suggestedPrice ?? 0)})
+                        {batchQueuedActions.some((a) => a.action_type === 'markdown_queued')
+                          ? 'Update Queued Discount'
+                          : `Queue for Smart Discount (${item.recommendedDiscountPct}% off · ${formatBdt(
+                              item.suggestedPrice ?? 0,
+                            )})`}
                       </button>
                       <button
                         type="button"
@@ -475,7 +507,9 @@ export function ExpiryRiskRadarPanel({
                         className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-600 bg-white px-3.5 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
                       >
                         <HeartHandshake className="h-3.5 w-3.5" />
-                        Queue for Food Bank Donation
+                        {batchQueuedActions.some((a) => a.action_type === 'donation_queued')
+                          ? 'Update Queued Donation'
+                          : 'Queue for Food Bank Donation'}
                       </button>
                     </>
                   )}

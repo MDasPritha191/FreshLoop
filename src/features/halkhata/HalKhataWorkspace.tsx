@@ -1,4 +1,13 @@
-import { AlertTriangle, BookOpen, Loader2, Package, Settings, ShoppingCart, Tag } from 'lucide-react'
+import {
+  AlertTriangle,
+  BookOpen,
+  HeartHandshake,
+  Loader2,
+  Package,
+  Settings,
+  ShoppingCart,
+  Tag,
+} from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import type {
@@ -6,11 +15,15 @@ import type {
   Category,
   DiscountListing,
   DiscountOrder,
+  DonationClaim,
+  DonationOffer,
+  FoodBank,
   InventoryBatch,
   Product,
   SalesTransaction,
   Shop,
 } from '../../types/database'
+import { ShopDonationsPanel, type ShopDonationClaimRow } from '../donations/ShopDonationsPanel'
 import { ExpiryRiskRadarPanel } from '../expiry-risk/ExpiryRiskRadarPanel'
 import { assessBatchesRisk } from '../expiry-risk/riskPredictionEngine'
 import { ShopDealsPanel, type ShopDiscountOrderRow } from '../marketplace/ShopDealsPanel'
@@ -34,6 +47,8 @@ interface HalKhataSnapshot {
   riskActions: BatchRiskAction[]
   listings: DiscountListing[]
   orders: ShopDiscountOrderRow[]
+  donationOffers: DonationOffer[]
+  donationClaims: ShopDonationClaimRow[]
   error: string | null
 }
 
@@ -48,42 +63,58 @@ async function loadHalKhataSnapshot(shopId: string): Promise<HalKhataSnapshot> {
       riskActions: [],
       listings: [],
       orders: [],
+      donationOffers: [],
+      donationClaims: [],
       error: null,
     }
   }
 
-  const [catRes, prodRes, batchRes, salesRes, riskRes, listRes, orderRes] = await Promise.all([
-    client.from('categories').select('*').order('name', { ascending: true }),
-    client.from('products').select('*').eq('shop_id', shopId).order('name', { ascending: true }),
-    client
-      .from('inventory_batches')
-      .select('*')
-      .eq('shop_id', shopId)
-      .order('expiry_date', { ascending: true }),
-    client
-      .from('sales_transactions')
-      .select('*')
-      .eq('shop_id', shopId)
-      .order('created_at', { ascending: false })
-      .limit(500),
-    client
-      .from('batch_risk_actions')
-      .select('*')
-      .eq('shop_id', shopId)
-      .order('created_at', { ascending: false })
-      .limit(100),
-    client
-      .from('discount_listings')
-      .select('*')
-      .eq('shop_id', shopId)
-      .order('created_at', { ascending: false }),
-    client
-      .from('discount_orders')
-      .select('*, customer:profiles!customer_id(full_name, phone)')
-      .eq('shop_id', shopId)
-      .order('created_at', { ascending: false })
-      .limit(100),
-  ])
+  const [catRes, prodRes, batchRes, salesRes, riskRes, listRes, orderRes, offerRes, claimRes] =
+    await Promise.all([
+      client.from('categories').select('*').order('name', { ascending: true }),
+      client.from('products').select('*').eq('shop_id', shopId).order('name', { ascending: true }),
+      client
+        .from('inventory_batches')
+        .select('*')
+        .eq('shop_id', shopId)
+        .order('expiry_date', { ascending: true }),
+      client
+        .from('sales_transactions')
+        .select('*')
+        .eq('shop_id', shopId)
+        .order('created_at', { ascending: false })
+        .limit(500),
+      client
+        .from('batch_risk_actions')
+        .select('*')
+        .eq('shop_id', shopId)
+        .order('created_at', { ascending: false })
+        .limit(100),
+      client
+        .from('discount_listings')
+        .select('*')
+        .eq('shop_id', shopId)
+        .order('created_at', { ascending: false }),
+      client
+        .from('discount_orders')
+        .select('*, customer:profiles!customer_id(full_name, phone)')
+        .eq('shop_id', shopId)
+        .order('created_at', { ascending: false })
+        .limit(100),
+      client
+        .from('donation_offers')
+        .select('*')
+        .eq('shop_id', shopId)
+        .order('created_at', { ascending: false }),
+      client
+        .from('donation_claims')
+        .select(
+          '*, food_bank:food_banks(id, organization_name, contact_person, phone, area, address)',
+        )
+        .eq('shop_id', shopId)
+        .order('created_at', { ascending: false })
+        .limit(100),
+    ])
 
   const rawOrders = (orderRes.data ?? []) as Array<
     DiscountOrder & {
@@ -99,6 +130,22 @@ async function loadHalKhataSnapshot(shopId: string): Promise<HalKhataSnapshot> {
     customer: Array.isArray(o.customer) ? (o.customer[0] ?? null) : o.customer,
   }))
 
+  type FoodBankSummary = Pick<
+    FoodBank,
+    'id' | 'organization_name' | 'contact_person' | 'phone' | 'area' | 'address'
+  >
+
+  const rawClaims = (claimRes.data ?? []) as Array<
+    DonationClaim & {
+      food_bank: FoodBankSummary | FoodBankSummary[] | null
+    }
+  >
+
+  const donationClaims: ShopDonationClaimRow[] = rawClaims.map((c) => ({
+    ...c,
+    food_bank: Array.isArray(c.food_bank) ? (c.food_bank[0] ?? null) : c.food_bank,
+  }))
+
   const error =
     catRes.error?.message ??
     prodRes.error?.message ??
@@ -107,6 +154,8 @@ async function loadHalKhataSnapshot(shopId: string): Promise<HalKhataSnapshot> {
     riskRes.error?.message ??
     listRes.error?.message ??
     orderRes.error?.message ??
+    offerRes.error?.message ??
+    claimRes.error?.message ??
     null
 
   return {
@@ -117,14 +166,16 @@ async function loadHalKhataSnapshot(shopId: string): Promise<HalKhataSnapshot> {
     riskActions: (riskRes.data as BatchRiskAction[] | null) ?? [],
     listings: (listRes.data as DiscountListing[] | null) ?? [],
     orders,
+    donationOffers: (offerRes.data as DonationOffer[] | null) ?? [],
+    donationClaims,
     error,
   }
 }
 
-type HalKhataTab = 'stock' | 'sale' | 'risk' | 'deals' | 'ledger' | 'settings'
+type HalKhataTab = 'stock' | 'sale' | 'risk' | 'deals' | 'donations' | 'ledger' | 'settings'
 
 /**
- * Main mobile-first Shopkeeper workspace combining Digital Hal-Khata, Risk Radar, and Discount Deals.
+ * Main mobile-first Shopkeeper workspace combining Digital Hal-Khata, Risk Radar, Deals, and Donations.
  */
 export function HalKhataWorkspace({
   shop,
@@ -140,6 +191,8 @@ export function HalKhataWorkspace({
   const [riskActions, setRiskActions] = useState<BatchRiskAction[]>([])
   const [listings, setListings] = useState<DiscountListing[]>([])
   const [orders, setOrders] = useState<ShopDiscountOrderRow[]>([])
+  const [donationOffers, setDonationOffers] = useState<DonationOffer[]>([])
+  const [donationClaims, setDonationClaims] = useState<ShopDonationClaimRow[]>([])
   const [loadedShopId, setLoadedShopId] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
 
@@ -151,6 +204,8 @@ export function HalKhataWorkspace({
     setRiskActions(snapshot.riskActions)
     setListings(snapshot.listings)
     setOrders(snapshot.orders)
+    setDonationOffers(snapshot.donationOffers)
+    setDonationClaims(snapshot.donationClaims)
     setLoadError(snapshot.error)
     setLoadedShopId(shopId)
   }, [])
@@ -178,7 +233,7 @@ export function HalKhataWorkspace({
     return (
       <div className="flex min-h-[30vh] items-center justify-center text-sm text-slate-600">
         <Loader2 className="mr-2 h-5 w-5 animate-spin text-emerald-600" />
-        Loading Digital Hal-Khata &amp; Marketplace...
+        Loading Digital Hal-Khata &amp; Redistribution...
       </div>
     )
   }
@@ -198,6 +253,9 @@ export function HalKhataWorkspace({
 
   const riskAlertCount = atRiskAssessments.length
   const pendingPickupCount = orders.filter((o) => o.status === 'reserved').length
+  const activeDonationRequestsCount = donationClaims.filter(
+    (c) => c.status === 'pending_approval' || c.status === 'approved_reserved',
+  ).length
 
   const tabs: {
     id: HalKhataTab
@@ -218,6 +276,12 @@ export function HalKhataWorkspace({
       label: 'Discount Deals',
       icon: Tag,
       badgeCount: pendingPickupCount,
+    },
+    {
+      id: 'donations',
+      label: 'Food Bank Donations',
+      icon: HeartHandshake,
+      badgeCount: activeDonationRequestsCount,
     },
     { id: 'ledger', label: `Sales Ledger (${sales.length})`, icon: BookOpen },
     { id: 'settings', label: 'Shop Settings', icon: Settings },
@@ -315,6 +379,7 @@ export function HalKhataWorkspace({
           onDataChanged={refreshData}
           onShopUpdated={onShopUpdated}
           onOpenDealsTab={() => setActiveTab('deals')}
+          onOpenDonationsTab={() => setActiveTab('donations')}
         />
       )}
 
@@ -326,6 +391,20 @@ export function HalKhataWorkspace({
           riskActions={riskActions}
           listings={listings}
           orders={orders}
+          donationOffers={donationOffers}
+          onDataChanged={refreshData}
+        />
+      )}
+
+      {activeTab === 'donations' && (
+        <ShopDonationsPanel
+          shop={shop}
+          products={products}
+          batches={batches}
+          riskActions={riskActions}
+          offers={donationOffers}
+          claims={donationClaims}
+          discountListings={listings}
           onDataChanged={refreshData}
         />
       )}

@@ -5,6 +5,7 @@ import { AuthProvider } from './context/AuthContext'
 import { AdminPage } from './pages/AdminPage'
 import { AuthPage } from './pages/AuthPage'
 import { CustomerDashboardPage } from './pages/CustomerDashboardPage'
+import { DonationOfferDetailPage } from './pages/DonationOfferDetailPage'
 import { HomePage } from './pages/HomePage'
 import { RedistributionPage } from './pages/RedistributionPage'
 import { ShopDashboardPage } from './pages/ShopDashboardPage'
@@ -23,6 +24,14 @@ export default function App() {
             <Route path="/auth" element={<AuthPage />} />
             <Route path="/marketplace" element={<CustomerDashboardPage />} />
             <Route path="/redistribution" element={<RedistributionPage />} />
+            <Route
+              path="/redistribution/offer/:offerId"
+              element={
+                <ProtectedRoute allowedRoles={['food_bank']}>
+                  <DonationOfferDetailPage />
+                </ProtectedRoute>
+              }
+            />
             <Route
               path="/shop"
               element={
