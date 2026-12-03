@@ -1,12 +1,13 @@
 import {
   ArrowDownUp,
-  ArrowRight,
   CheckCircle2,
   Clock,
+  ExternalLink,
   Loader2,
   MapPin,
   Search,
   ShoppingBag,
+  ShoppingBasket,
   Star,
   Tag,
   X,
@@ -14,6 +15,7 @@ import {
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../context/useAuth'
+import { useCart } from '../../context/useCart'
 import { supabase } from '../../lib/supabase'
 import type {
   Category,
@@ -26,6 +28,9 @@ import type {
 } from '../../types/database'
 import { formatBdt, formatProductSpec, getDaysUntilExpiry } from '../halkhata/halkhataUtils'
 import { buildShopRatingMap, type RatingSummary } from '../reviews/reviewUtils'
+import { CustomerBasketPanel } from './CustomerBasketPanel'
+import { WeightAmountSelector } from './WeightAmountSelector'
+import { formatGrams, getGramsPerUnit } from './weightPricingUtils'
 
 interface MarketplaceListingRow extends DiscountListing {
   product: Pick<
@@ -150,12 +155,17 @@ type ExpirySortDirection = 'close_to_far' | 'far_to_close'
 type PriceSortDirection = 'low_to_high' | 'high_to_low'
 
 /**
- * Customer Smart Discount Marketplace & Reservations workspace.
+ * Redesigned Customer Smart Discount Marketplace:
+ * - Add items by Weight (grams) OR Monetary Amount (BDT ৳) with instant recalculation
+ * - Live editable Basket panel with automatic total updates
+ * - Clear Expiry Date & Price sorting + My Reservations management
  */
 export function CustomerMarketplace() {
   const { user, profile } = useAuth()
+  const { items: basketItems, itemCount, totalPayable, upsertItem } = useCart()
   const [searchParams, setSearchParams] = useSearchParams()
   const activeTab = searchParams.get('tab') === 'reservations' ? 'reservations' : 'deals'
+  const viewBasket = searchParams.get('view') === 'basket'
 
   const [categories, setCategories] = useState<Category[]>([])
   const [listings, setListings] = useState<MarketplaceListingRow[]>([])
@@ -168,7 +178,6 @@ export function CustomerMarketplace() {
   const [selectedCategoryId, setSelectedCategoryId] = useState('all')
   const [searchTerm, setSearchTerm] = useState('')
 
-  // Two clear sorting methods: Expiry Date & Price
   const [primarySort, setPrimarySort] = useState<PrimarySortAxis>('expiry')
   const [expiryDirection, setExpiryDirection] = useState<ExpirySortDirection>('close_to_far')
   const [priceDirection, setPriceDirection] = useState<PriceSortDirection>('low_to_high')
@@ -205,18 +214,24 @@ export function CustomerMarketplace() {
     }
   }, [applySnapshot, user])
 
+  useEffect(() => {
+    if (!viewBasket || activeTab !== 'deals') return
+    const el = document.getElementById('basket-panel')
+    el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [activeTab, viewBasket])
+
   if (!user) {
     return (
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs sm:p-8">
+      <div className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-6 shadow-xs sm:p-8">
         <div className="flex items-center gap-3">
           <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
             <ShoppingBag className="h-6 w-6" />
           </span>
           <div>
-            <h1 className="text-2xl font-bold text-slate-900">Smart Discount Marketplace</h1>
+            <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">Discount Marketplace</h1>
             <p className="text-sm text-slate-600">
-              Sign in as a Customer to browse real near-expiry grocery discounts in BDT (৳) and
-              reserve items for shop pickup.
+              Sign in to browse discounted near-expiry groceries, choose exact grams or BDT (৳)
+              amounts, and build your pickup basket.
             </p>
           </div>
         </div>
@@ -224,16 +239,17 @@ export function CustomerMarketplace() {
           to="/auth"
           className="mt-5 inline-flex rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
         >
-          Sign In / Create Customer Account
+          Sign In / Create Account
         </Link>
       </div>
     )
   }
 
   const loading = loadedUserId !== user.id
+  const isCustomer = !profile || profile.role === 'customer'
   const categoryMap = new Map(categories.map((c) => [c.id, c]))
+  const basketByListingId = new Map(basketItems.map((i) => [i.listingId, i]))
 
-  // Filter out expired batches, past deadlines, or zero-stock listings
   const liveDeals = listings
     .filter((deal) => {
       if (!deal.product || !deal.batch || !deal.shop) return false
@@ -270,6 +286,15 @@ export function CustomerMarketplace() {
       return signedPrice !== 0 ? signedPrice : signedExpiry
     })
 
+  const handleReservedOrders = async (createdOrders: DiscountOrder[]) => {
+    const codes = createdOrders.map((o) => o.order_code).join(', ')
+    setActionError(null)
+    setActionSuccess(
+      `Reserved ${createdOrders.length} item${createdOrders.length > 1 ? 's' : ''}! Order code${createdOrders.length > 1 ? 's' : ''}: ${codes}`,
+    )
+    await refreshMarket()
+  }
+
   const handleCancelReservation = async (order: CustomerOrderRow) => {
     if (!supabase) return
     setBusyOrderId(order.id)
@@ -285,67 +310,60 @@ export function CustomerMarketplace() {
       setActionError(error.message)
       return
     }
-    setActionSuccess(`Cancelled reservation ${order.order_code} and released stock back to the shop.`)
+    setActionSuccess(
+      `Cancelled reservation ${order.order_code} and released stock back to the shop.`,
+    )
     await refreshMarket()
   }
 
   const activeReservationCount = myOrders.filter((o) => o.status === 'reserved').length
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
-        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-          <div className="flex items-center gap-3">
-            <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
-              <ShoppingBag className="h-6 w-6" />
-            </span>
-            <div>
-              <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
-                Smart Discount Marketplace
-              </h1>
-              <p className="text-xs text-slate-600 sm:text-sm">
-                Welcome, {profile?.full_name || profile?.email}. Open any deal to view full shop
-                details, ratings, and reserve for pickup.
-              </p>
-            </div>
-          </div>
+    <div className="space-y-6 pb-16 sm:pb-0">
+      {/* Compact Header & Tab Switcher */}
+      <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs sm:flex-row sm:items-center sm:p-6">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">Discount Marketplace</h1>
+          <p className="mt-0.5 text-xs text-slate-600 sm:text-sm">
+            Select by <strong>weight (grams)</strong> or <strong>budget (৳)</strong>, review your
+            basket, and reserve for pickup.
+          </p>
+        </div>
 
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => setSearchParams({})}
-              className={`rounded-xl border px-4 py-2 text-xs font-semibold transition-colors sm:text-sm ${
-                activeTab === 'deals'
-                  ? 'border-emerald-600 bg-emerald-600 text-white'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              Browse Live Deals ({liveDeals.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setSearchParams({ tab: 'reservations' })}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-xs font-semibold transition-colors sm:text-sm ${
-                activeTab === 'reservations'
-                  ? 'border-emerald-600 bg-emerald-600 text-white'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              My Reservations ({myOrders.length})
-              {activeReservationCount > 0 && (
-                <span
-                  className={`rounded-full px-1.5 py-0.5 text-[11px] font-bold ${
-                    activeTab === 'reservations'
-                      ? 'bg-white text-emerald-700'
-                      : 'bg-amber-100 text-amber-900'
-                  }`}
-                >
-                  {activeReservationCount}
-                </span>
-              )}
-            </button>
-          </div>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setSearchParams({})}
+            className={`rounded-xl border px-4 py-2 text-xs font-semibold transition-colors sm:text-sm ${
+              activeTab === 'deals'
+                ? 'border-emerald-600 bg-emerald-600 text-white'
+                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            Live Deals ({liveDeals.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setSearchParams({ tab: 'reservations' })}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-xs font-semibold transition-colors sm:text-sm ${
+              activeTab === 'reservations'
+                ? 'border-emerald-600 bg-emerald-600 text-white'
+                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            My Reservations ({myOrders.length})
+            {activeReservationCount > 0 && (
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[11px] font-bold ${
+                  activeTab === 'reservations'
+                    ? 'bg-white text-emerald-700'
+                    : 'bg-amber-100 text-amber-900'
+                }`}
+              >
+                {activeReservationCount}
+              </span>
+            )}
+          </button>
         </div>
       </div>
 
@@ -385,272 +403,290 @@ export function CustomerMarketplace() {
           Loading marketplace...
         </div>
       ) : activeTab === 'deals' ? (
-        <div className="space-y-5">
-          {/* Search + Dual Clear Sorting Controls */}
-          <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-            <div className="relative">
-              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Search item, shop name, or neighborhood..."
-                className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pr-3 pl-9 text-sm focus:border-emerald-600 focus:outline-none"
-              />
-            </div>
+        <div className="grid gap-6 lg:grid-cols-3 lg:items-start">
+          {/* Left 2 Columns: Search, Sorting, Category Filter & Deals */}
+          <div className="space-y-4 lg:col-span-2">
+            <div className="space-y-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder="Search product, shop, or neighborhood..."
+                  className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pr-3 pl-9 text-sm focus:border-emerald-600 focus:outline-none"
+                />
+              </div>
 
-            <div className="grid gap-3 md:grid-cols-2">
-              {/* Sort Method 1: Expiry Date */}
-              <div
-                className={`rounded-xl border p-3 transition-colors ${
-                  primarySort === 'expiry'
-                    ? 'border-emerald-400 bg-emerald-50/50'
-                    : 'border-slate-200 bg-slate-50/60'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-800">
+              {/* Clean 2-Axis Sorting */}
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
                     <Clock className="h-3.5 w-3.5 text-amber-600" />
-                    Sort by Expiry Date
+                    Expiry
                   </span>
-                  {primarySort === 'expiry' && (
-                    <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white uppercase">
-                      Active Sort
-                    </span>
-                  )}
+                  <div className="flex gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPrimarySort('expiry')
+                        setExpiryDirection('close_to_far')
+                      }}
+                      className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
+                        primarySort === 'expiry' && expiryDirection === 'close_to_far'
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-white text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      Soonest
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPrimarySort('expiry')
+                        setExpiryDirection('far_to_close')
+                      }}
+                      className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
+                        primarySort === 'expiry' && expiryDirection === 'far_to_close'
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-white text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      Latest
+                    </button>
+                  </div>
                 </div>
-                <div className="mt-2 grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPrimarySort('expiry')
-                      setExpiryDirection('close_to_far')
-                    }}
-                    className={`rounded-lg border px-2.5 py-2 text-left text-xs font-semibold transition-colors ${
-                      primarySort === 'expiry' && expiryDirection === 'close_to_far'
-                        ? 'border-emerald-600 bg-emerald-600 text-white'
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
-                    }`}
-                  >
-                    Expiring Soonest
-                    <span className="block text-[10px] font-normal opacity-85">
-                      Closest to expiry first
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPrimarySort('expiry')
-                      setExpiryDirection('far_to_close')
-                    }}
-                    className={`rounded-lg border px-2.5 py-2 text-left text-xs font-semibold transition-colors ${
-                      primarySort === 'expiry' && expiryDirection === 'far_to_close'
-                        ? 'border-emerald-600 bg-emerald-600 text-white'
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
-                    }`}
-                  >
-                    Expiring Latest
-                    <span className="block text-[10px] font-normal opacity-85">
-                      Farthest from expiry first
-                    </span>
-                  </button>
-                </div>
-              </div>
 
-              {/* Sort Method 2: Price */}
-              <div
-                className={`rounded-xl border p-3 transition-colors ${
-                  primarySort === 'price'
-                    ? 'border-emerald-400 bg-emerald-50/50'
-                    : 'border-slate-200 bg-slate-50/60'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
                     <ArrowDownUp className="h-3.5 w-3.5 text-emerald-700" />
-                    Sort by Price (BDT ৳)
+                    Price (৳)
                   </span>
-                  {primarySort === 'price' && (
-                    <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white uppercase">
-                      Active Sort
-                    </span>
-                  )}
-                </div>
-                <div className="mt-2 grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPrimarySort('price')
-                      setPriceDirection('low_to_high')
-                    }}
-                    className={`rounded-lg border px-2.5 py-2 text-left text-xs font-semibold transition-colors ${
-                      primarySort === 'price' && priceDirection === 'low_to_high'
-                        ? 'border-emerald-600 bg-emerald-600 text-white'
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
-                    }`}
-                  >
-                    Price: Low to High
-                    <span className="block text-[10px] font-normal opacity-85">
-                      Cheapest deals first
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPrimarySort('price')
-                      setPriceDirection('high_to_low')
-                    }}
-                    className={`rounded-lg border px-2.5 py-2 text-left text-xs font-semibold transition-colors ${
-                      primarySort === 'price' && priceDirection === 'high_to_low'
-                        ? 'border-emerald-600 bg-emerald-600 text-white'
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
-                    }`}
-                  >
-                    Price: High to Low
-                    <span className="block text-[10px] font-normal opacity-85">
-                      Highest price first
-                    </span>
-                  </button>
+                  <div className="flex gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPrimarySort('price')
+                        setPriceDirection('low_to_high')
+                      }}
+                      className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
+                        primarySort === 'price' && priceDirection === 'low_to_high'
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-white text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      Low → High
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPrimarySort('price')
+                        setPriceDirection('high_to_low')
+                      }}
+                      className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
+                        primarySort === 'price' && priceDirection === 'high_to_low'
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-white text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      High → Low
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          </div>
 
-          <div className="flex gap-2 overflow-x-auto pb-1">
-            <button
-              type="button"
-              onClick={() => setSelectedCategoryId('all')}
-              className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-semibold ${
-                selectedCategoryId === 'all'
-                  ? 'border-emerald-600 bg-emerald-600 text-white'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              All Categories
-            </button>
-            {categories.map((cat) => (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => setSelectedCategoryId(cat.id)}
-                className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-semibold ${
-                  selectedCategoryId === cat.id
-                    ? 'border-emerald-600 bg-emerald-600 text-white'
-                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                {cat.name}
-              </button>
-            ))}
-          </div>
-
-          {/* Deal Cards */}
-          {liveDeals.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
-              <p className="font-semibold text-slate-900">No active discount deals right now</p>
-              <p className="mt-1 text-sm text-slate-500">
-                Shopkeepers can publish near-expiry discounts from their Shop Hal-Khata → Discount
-                Deals tab.
-              </p>
-            </div>
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {liveDeals.map((deal) => {
-                if (!deal.product || !deal.batch || !deal.shop) return null
-                const category = categoryMap.get(deal.product.category_id)
-                const daysLeft = getDaysUntilExpiry(deal.batch.expiry_date)
-                const availableNow = Math.min(
-                  Number(deal.batch.available_quantity),
-                  Math.max(Number(deal.listed_quantity) - Number(deal.claimed_quantity ?? 0), 0),
-                )
-                const ratingSummary = shopRatings[deal.shop.id]
-
-                return (
-                  <div
-                    key={deal.id}
-                    className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs transition-shadow hover:shadow-sm"
+              <div className="flex gap-1.5 overflow-x-auto pt-1">
+                <button
+                  type="button"
+                  onClick={() => setSelectedCategoryId('all')}
+                  className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                    selectedCategoryId === 'all'
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  All
+                </button>
+                {categories.map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setSelectedCategoryId(cat.id)}
+                    className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                      selectedCategoryId === cat.id
+                        ? 'bg-slate-900 text-white'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
                   >
-                    <div>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-700">
-                          {category?.name ?? 'Grocery'}
-                        </span>
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800">
-                          <Tag className="h-3 w-3" />
-                          {Number(deal.discount_percent)}% OFF
-                        </span>
-                      </div>
+                    {cat.name}
+                  </button>
+                ))}
+              </div>
+            </div>
 
-                      <Link
-                        to={`/marketplace/deal/${deal.id}`}
-                        className="mt-3 block text-base font-bold text-slate-900 hover:text-emerald-700"
-                      >
-                        {deal.product.name}
-                      </Link>
-                      <p className="text-xs font-medium text-emerald-700">
-                        {formatProductSpec(deal.product)}
-                      </p>
+            {liveDeals.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
+                <p className="font-semibold text-slate-900">No matching discount deals</p>
+                <p className="mt-1 text-sm text-slate-500">
+                  Try clearing your search or selecting All categories.
+                </p>
+              </div>
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-2">
+                {liveDeals.map((deal) => {
+                  if (!deal.product || !deal.batch || !deal.shop) return null
+                  const category = categoryMap.get(deal.product.category_id)
+                  const daysLeft = getDaysUntilExpiry(deal.batch.expiry_date)
+                  const availableNow = Math.min(
+                    Number(deal.batch.available_quantity),
+                    Math.max(Number(deal.listed_quantity) - Number(deal.claimed_quantity ?? 0), 0),
+                  )
+                  const gramsPerUnit = getGramsPerUnit(deal.product)
+                  const availableGrams =
+                    gramsPerUnit !== null ? Math.floor(availableNow * gramsPerUnit) : null
+                  const ratingSummary = shopRatings[deal.shop.id]
+                  const inBasket = basketByListingId.get(deal.id)
 
-                      <div className="mt-3 flex items-baseline gap-2">
-                        <span className="text-2xl font-bold text-slate-900">
-                          {formatBdt(Number(deal.discounted_unit_price))}
-                        </span>
-                        <span className="text-sm text-slate-400 line-through">
-                          {formatBdt(Number(deal.original_unit_price))}
-                        </span>
-                        <span className="text-xs text-slate-500">/ {deal.product.unit}</span>
-                      </div>
-
-                      <div className="mt-3 space-y-1.5 text-xs text-slate-600">
-                        <div className="flex flex-wrap items-center justify-between gap-1.5">
-                          <p className="flex items-start gap-1.5">
-                            <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
-                            <span>
-                              <strong>{deal.shop.name}</strong> · {deal.shop.area}
+                  return (
+                    <div
+                      key={deal.id}
+                      className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs"
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-700">
+                            {category?.name ?? 'Grocery'}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                              {daysLeft === 0 ? 'Expires today' : `${daysLeft}d left`}
                             </span>
-                          </p>
-                          <Link
-                            to={`/reviews?type=shop&shopId=${deal.shop.id}`}
-                            className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
-                          >
-                            <Star className="h-3 w-3 fill-amber-400 text-amber-500" />
-                            {ratingSummary
-                              ? `${ratingSummary.average.toFixed(1)} (${ratingSummary.count})`
-                              : 'Rate shop'}
-                          </Link>
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                              <Tag className="h-3 w-3" />
+                              {Number(deal.discount_percent)}% OFF
+                            </span>
+                          </div>
                         </div>
 
-                        <p className="flex items-center gap-1.5">
-                          <Clock className="h-3.5 w-3.5 shrink-0 text-amber-600" />
-                          <span>
-                            {daysLeft === 0
-                              ? 'Best before today'
-                              : `Expiry reminder: ${daysLeft}d left (${deal.batch.expiry_date})`}
-                          </span>
-                        </p>
-                        <p className="text-[11px] text-slate-500">
-                          <strong>
-                            {availableNow} {deal.product.unit}
-                          </strong>{' '}
-                          left · Pickup by{' '}
-                          {new Date(deal.pickup_deadline).toLocaleString('en-BD', {
-                            dateStyle: 'short',
-                            timeStyle: 'short',
-                          })}
-                        </p>
-                      </div>
-                    </div>
+                        <div>
+                          <Link
+                            to={`/marketplace/deal/${deal.id}`}
+                            className="text-base font-bold text-slate-900 hover:text-emerald-700"
+                          >
+                            {deal.product.name}
+                          </Link>
+                          <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                            <span className="inline-flex items-center gap-1">
+                              <MapPin className="h-3.5 w-3.5 text-slate-400" />
+                              {deal.shop.name} · {deal.shop.area}
+                            </span>
+                            <Link
+                              to={`/reviews?type=shop&shopId=${deal.shop.id}`}
+                              className="inline-flex items-center gap-1 font-semibold text-amber-800 hover:underline"
+                            >
+                              <Star className="h-3 w-3 fill-amber-400 text-amber-500" />
+                              {ratingSummary ? `${ratingSummary.average.toFixed(1)}` : 'Rate'}
+                            </Link>
+                          </div>
+                        </div>
 
-                    <Link
-                      to={`/marketplace/deal/${deal.id}`}
-                      className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
-                    >
-                      View &amp; Reserve Deal
-                      <ArrowRight className="h-4 w-4" />
-                    </Link>
-                  </div>
-                )
-              })}
+                        <div className="flex flex-wrap items-baseline justify-between gap-2 border-y border-slate-100 py-2.5">
+                          <div className="flex items-baseline gap-2 tabular-nums">
+                            <span className="text-xl font-bold text-slate-900">
+                              {formatBdt(Number(deal.discounted_unit_price))}
+                            </span>
+                            <span className="text-xs text-slate-400 line-through">
+                              {formatBdt(Number(deal.original_unit_price))}
+                            </span>
+                            <span className="text-xs text-slate-500">/ {deal.product.unit}</span>
+                          </div>
+                          <span className="text-xs font-medium text-slate-600 tabular-nums">
+                            {availableGrams !== null
+                              ? `${formatGrams(availableGrams)} left`
+                              : `${availableNow} ${deal.product.unit} left`}
+                          </span>
+                        </div>
+                      </div>
+
+                      {isCustomer ? (
+                        <WeightAmountSelector
+                          compact
+                          product={{
+                            name: deal.product.name,
+                            unit: deal.product.unit,
+                            package_size: deal.product.package_size,
+                            package_unit: deal.product.package_unit,
+                          }}
+                          discountedUnitPrice={Number(deal.discounted_unit_price)}
+                          originalUnitPrice={Number(deal.original_unit_price)}
+                          maxAvailableUnits={availableNow}
+                          initialMode={inBasket?.inputMode}
+                          initialRawValue={inBasket?.rawInput}
+                          submitLabel={inBasket ? 'Update Basket' : 'Add to Basket'}
+                          secondaryAction={
+                            <Link
+                              to={`/marketplace/deal/${deal.id}`}
+                              aria-label={`View full details for ${deal.product.name}`}
+                              className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                            >
+                              Details
+                              <ExternalLink className="h-3.5 w-3.5" />
+                            </Link>
+                          }
+                          onSubmitSelection={(calc, mode, rawInput) => {
+                            if (!deal.product || !deal.shop) return
+                            upsertItem({
+                              listingId: deal.id,
+                              shopId: deal.shop.id,
+                              shopName: deal.shop.name,
+                              shopArea: deal.shop.area,
+                              productName: deal.product.name,
+                              productSpec: formatProductSpec(deal.product),
+                              unit: deal.product.unit,
+                              packageSize: Number(deal.product.package_size ?? 1),
+                              packageUnit: deal.product.package_unit,
+                              discountedUnitPrice: Number(deal.discounted_unit_price),
+                              originalUnitPrice: Number(deal.original_unit_price),
+                              maxAvailableUnits: availableNow,
+                              pickupDeadline: deal.pickup_deadline,
+                              inputMode: mode,
+                              rawInput,
+                              quantityUnits: calc.quantityUnits,
+                              grams: calc.grams,
+                              totalPrice: calc.totalPrice,
+                              originalTotalPrice: calc.originalTotalPrice,
+                              savingsAmount: calc.savingsAmount,
+                            })
+                            setActionError(null)
+                            setActionSuccess(
+                              `${inBasket ? 'Updated' : 'Added'} ${deal.product.name} (${
+                                calc.grams !== null
+                                  ? formatGrams(calc.grams)
+                                  : `${calc.quantityUnits} ${deal.product.unit}`
+                              } · ${formatBdt(calc.totalPrice)}) in your basket.`,
+                            )
+                          }}
+                        />
+                      ) : (
+                        <Link
+                          to={`/marketplace/deal/${deal.id}`}
+                          className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          View Deal Details
+                          <ExternalLink className="h-3.5 w-3.5" />
+                        </Link>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Right Column: Sticky Editable Basket */}
+          {isCustomer && (
+            <div className="lg:col-span-1">
+              <CustomerBasketPanel onReservedOrders={handleReservedOrders} />
             </div>
           )}
         </div>
@@ -661,18 +697,22 @@ export function CustomerMarketplace() {
             <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
               <p className="font-semibold text-slate-900">No reservations yet</p>
               <p className="mt-1 text-sm text-slate-500">
-                Browse live discount deals and reserve an item to see your pickup code here.
+                Add products by weight or budget from Live Deals and reserve them to see your pickup
+                codes here.
               </p>
             </div>
           ) : (
             myOrders.map((order) => {
               const prod = order.listing?.product ?? null
               const isReserved = order.status === 'reserved'
+              const gramsPerUnit = prod ? getGramsPerUnit(prod) : null
+              const orderGrams =
+                gramsPerUnit !== null ? Math.round(Number(order.quantity) * gramsPerUnit) : null
 
               return (
                 <div
                   key={order.id}
-                  className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:flex-row sm:items-center"
+                  className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs sm:flex-row sm:items-center"
                 >
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
@@ -682,11 +722,6 @@ export function CustomerMarketplace() {
                       <span className="text-base font-bold text-slate-900">
                         {prod?.name ?? 'Discounted Item'}
                       </span>
-                      {prod && (
-                        <span className="rounded bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
-                          {formatProductSpec(prod)}
-                        </span>
-                      )}
                       <span
                         className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                           order.status === 'reserved'
@@ -704,10 +739,12 @@ export function CustomerMarketplace() {
                       </span>
                     </div>
 
-                    <p className="text-sm text-slate-700">
-                      Quantity:{' '}
+                    <p className="text-sm text-slate-700 tabular-nums">
+                      Selected:{' '}
                       <strong>
-                        {Number(order.quantity)} {prod?.unit ?? 'units'}
+                        {orderGrams !== null
+                          ? formatGrams(orderGrams)
+                          : `${Number(order.quantity)} ${prod?.unit ?? 'units'}`}
                       </strong>{' '}
                       · Total Payable: <strong>{formatBdt(Number(order.total_amount))}</strong>
                     </p>
@@ -753,7 +790,7 @@ export function CustomerMarketplace() {
                         className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-rose-300 bg-white px-4 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
                       >
                         <X className="h-3.5 w-3.5" />
-                        Cancel Reservation
+                        Cancel
                       </button>
                     )}
                   </div>
@@ -761,6 +798,24 @@ export function CustomerMarketplace() {
               )
             })
           )}
+        </div>
+      )}
+
+      {/* Mobile Floating Basket Jump Bar */}
+      {activeTab === 'deals' && isCustomer && itemCount > 0 && (
+        <div className="fixed inset-x-3 bottom-3 z-20 lg:hidden">
+          <a
+            href="#basket-panel"
+            className="flex items-center justify-between rounded-2xl bg-slate-900 px-4 py-3 text-white shadow-lg"
+          >
+            <span className="inline-flex items-center gap-2 text-xs font-semibold">
+              <ShoppingBasket className="h-4 w-4 text-emerald-400" />
+              {itemCount} item{itemCount > 1 ? 's' : ''} in basket
+            </span>
+            <span className="text-sm font-bold text-emerald-300 tabular-nums">
+              {formatBdt(totalPayable)} · View Basket
+            </span>
+          </a>
         </div>
       )}
     </div>

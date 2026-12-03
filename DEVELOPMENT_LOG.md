@@ -14,8 +14,9 @@
   - Stage 5 — Module 3: Smart Discount Marketplace (Verified & Pushed at `6f4f7f9`)
   - Stage 6 — Module 4: Food Redistribution & Stock Refinements (Verified & Pushed at `dbc8143`)
   - Stage 7 — Module 5: Honest Impact Analytics, Mobile Polish & Vercel Deployment Readiness (Verified & Pushed at `257e04f`)
-  - Stage 8 — Community Trust & Reviews, Dedicated Deal Detail Route & Dual Marketplace Sorting (Built & TypeScript/Lint verified; pending SQL migration & browser QA)
-- **Project Status:** Stage 8 enhancements implemented and verified locally; run `010_stage8_reviews.sql` in Supabase and test in browser before deploying to Vercel.
+  - Stage 8 — Community Trust & Reviews, Dedicated Deal Detail Route & Dual Marketplace Sorting (Verified & Pushed at `5902083`)
+  - Stage 9 — UI/UX Redesign + Dual Weight (g) / Amount (৳) Customer Ordering & Editable Basket
+- **Project Status:** Deployed live on Vercel (`https://freshloop-bay.vercel.app`) with Stage 9 UI/UX redesign and flexible weight/amount basket enhancements built locally.
 
 ---
 
@@ -40,6 +41,11 @@
 - Built [DiscountDealDetailView.tsx](file:///e:/freshloop/src/features/marketplace/DiscountDealDetailView.tsx) and [DiscountDealDetailPage.tsx](file:///e:/freshloop/src/pages/DiscountDealDetailPage.tsx) at `/marketplace/deal/:listingId` so reserving a discount deal navigates to a dedicated e-market style product page instead of opening an inline drawer.
 - Updated [CustomerMarketplace.tsx](file:///e:/freshloop/src/features/marketplace/CustomerMarketplace.tsx) with `?tab=reservations` URL sync and two intuitive sorting controls: **Sort by Expiry Date** (`Expiring Soonest: Closest to expiry first` / `Expiring Latest: Farthest from expiry first`) and **Sort by Price (BDT ৳)** (`Price: Low to High` / `Price: High to Low`).
 
+### Stage 9 — Minimal UI Redesign & Weight (g) / Budget (৳) Basket
+- Built [weightPricingUtils.ts](file:///e:/freshloop/src/features/marketplace/weightPricingUtils.ts), [CartContext.tsx](file:///e:/freshloop/src/context/CartContext.tsx), [cartStore.ts](file:///e:/freshloop/src/context/cartStore.ts), [useCart.ts](file:///e:/freshloop/src/context/useCart.ts), [WeightAmountSelector.tsx](file:///e:/freshloop/src/features/marketplace/WeightAmountSelector.tsx), and [CustomerBasketPanel.tsx](file:///e:/freshloop/src/features/marketplace/CustomerBasketPanel.tsx).
+- Customers can add items either **By Weight (grams)** (auto-calculates BDT price) or **By Amount (৳)** (auto-calculates grams), view their added products/weights/prices/totals in an editable live basket, edit or remove items with automatic total updates, and reserve atomically.
+- Redesigned [Navbar.tsx](file:///e:/freshloop/src/components/layout/Navbar.tsx) (role-aware minimal links + live Basket pill), [HomePage.tsx](file:///e:/freshloop/src/pages/HomePage.tsx), [Layout.tsx](file:///e:/freshloop/src/components/layout/Layout.tsx), [CustomerMarketplace.tsx](file:///e:/freshloop/src/features/marketplace/CustomerMarketplace.tsx), [DiscountDealDetailView.tsx](file:///e:/freshloop/src/features/marketplace/DiscountDealDetailView.tsx), [HalKhataWorkspace.tsx](file:///e:/freshloop/src/features/halkhata/HalKhataWorkspace.tsx), and [AuthForm.tsx](file:///e:/freshloop/src/features/auth/AuthForm.tsx) for cleaner visual hierarchy and reduced clutter.
+
 ---
 
 ## Known Errors & Resolutions
@@ -49,6 +55,4 @@
 ---
 
 ## Next Steps
-1. Run `supabase/migrations/010_stage8_reviews.sql` in the Supabase SQL Editor.
-2. Test Reviews (`/reviews`), Dedicated Deal Detail (`/marketplace/deal/:listingId`), and Dual Sorting (`/marketplace`) in the browser.
-3. Deploy to Vercel when ready (currently skipped per user request).
+1. Test the Stage 9 UI redesign, Weight (g) vs. Amount (৳) inputs, and editable Basket locally or push to `origin/main` to auto-update `https://freshloop-bay.vercel.app`.

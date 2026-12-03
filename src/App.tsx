@@ -2,6 +2,7 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { ProtectedRoute } from './components/auth/ProtectedRoute'
 import { Layout } from './components/layout/Layout'
 import { AuthProvider } from './context/AuthContext'
+import { CartProvider } from './context/CartContext'
 import { AdminDashboardPage } from './pages/AdminDashboardPage'
 import { AuthPage } from './pages/AuthPage'
 import { CustomerDashboardPage } from './pages/CustomerDashboardPage'
@@ -19,7 +20,8 @@ import { StagePlaceholderPage } from './pages/StagePlaceholderPage'
 export default function App() {
   return (
     <AuthProvider>
-      <BrowserRouter>
+      <CartProvider>
+        <BrowserRouter>
         <Layout>
           <Routes>
             <Route path="/" element={<HomePage />} />
@@ -68,7 +70,8 @@ export default function App() {
             />
           </Routes>
         </Layout>
-      </BrowserRouter>
+        </BrowserRouter>
+      </CartProvider>
     </AuthProvider>
   )
 }

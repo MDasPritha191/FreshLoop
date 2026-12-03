@@ -132,12 +132,12 @@ export function AuthForm({ initialMode = 'signin' }: { initialMode?: 'signin' | 
       </div>
 
       <h1 className="mt-6 text-2xl font-bold text-slate-900">
-        {mode === 'signin' ? 'Welcome back to FreshLoop' : 'Join FreshLoop Bangladesh'}
+        {mode === 'signin' ? 'Welcome back' : 'Create your FreshLoop account'}
       </h1>
       <p className="mt-1 text-sm text-slate-600">
         {mode === 'signin'
-          ? 'Sign in with your registered email and password.'
-          : 'Choose your role to get started. Admin accounts are assigned securely by database administrators only.'}
+          ? 'Sign in with your email and password.'
+          : 'Pick your account type to get started.'}
       </p>
 
       {error && (

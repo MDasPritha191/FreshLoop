@@ -273,29 +273,29 @@ export function HalKhataWorkspace({
     icon: typeof Package
     badgeCount?: number
   }[] = [
-    { id: 'stock', label: `Stock & Batches (${batches.length})`, icon: Package },
+    { id: 'stock', label: `Stock (${batches.length})`, icon: Package },
     { id: 'sale', label: 'Quick Sale', icon: ShoppingCart },
     {
       id: 'risk',
-      label: 'Expiry & AI Risk Radar',
+      label: 'Risk Radar',
       icon: AlertTriangle,
       badgeCount: riskAlertCount,
     },
     {
       id: 'deals',
-      label: 'Discount Deals',
+      label: 'Deals',
       icon: Tag,
       badgeCount: pendingPickupCount,
     },
     {
       id: 'donations',
-      label: 'Food Bank Donations',
+      label: 'Donations',
       icon: HeartHandshake,
       badgeCount: activeDonationRequestsCount,
     },
-    { id: 'impact', label: 'Impact Analytics', icon: BarChart3 },
-    { id: 'ledger', label: `Sales Ledger (${sales.length})`, icon: BookOpen },
-    { id: 'settings', label: 'Shop Settings', icon: Settings },
+    { id: 'impact', label: 'Impact', icon: BarChart3 },
+    { id: 'ledger', label: `Sales (${sales.length})`, icon: BookOpen },
+    { id: 'settings', label: 'Settings', icon: Settings },
   ]
 
   return (
@@ -326,8 +326,8 @@ export function HalKhataWorkspace({
         />
       )}
 
-      {/* Mobile-friendly tab switcher */}
-      <div className="flex gap-2 overflow-x-auto pb-1">
+      {/* Clean wrapped workspace navigation tabs */}
+      <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200/80 bg-white p-2 shadow-xs">
         {tabs.map((tab) => {
           const Icon = tab.icon
           const isSelected = activeTab === tab.id
@@ -336,17 +336,17 @@ export function HalKhataWorkspace({
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`inline-flex shrink-0 items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-semibold transition-colors sm:text-sm ${
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors sm:text-sm ${
                 isSelected
-                  ? 'border-emerald-600 bg-emerald-600 text-white'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
               }`}
             >
               <Icon className="h-4 w-4" />
               <span>{tab.label}</span>
               {typeof tab.badgeCount === 'number' && tab.badgeCount > 0 && (
                 <span
-                  className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                  className={`rounded-full px-1.5 py-0.5 text-[11px] font-bold ${
                     isSelected
                       ? 'bg-white text-emerald-700'
                       : 'bg-amber-100 text-amber-900'
