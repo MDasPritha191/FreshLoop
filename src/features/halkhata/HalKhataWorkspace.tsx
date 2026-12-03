@@ -1,15 +1,10 @@
-import {
-  AlertTriangle,
-  BarChart3,
-  BookOpen,
-  HeartHandshake,
-  Loader2,
-  Package,
-  Settings,
-  ShoppingCart,
-  Tag,
-} from 'lucide-react'
+import { ExternalLink, MapPin, Phone, Star, Store } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import type { SellerSectionKey } from '../../components/layout/SellerSidebar'
+import { ListRowsSkeleton } from '../../components/ui/LoadingSkeleton'
+import { StoreCoverVisual } from '../../components/ui/ProductVisual'
+import { StatusBadge } from '../../components/ui/StatusBadge'
 import { supabase } from '../../lib/supabase'
 import type {
   BatchRiskAction,
@@ -21,16 +16,21 @@ import type {
   FoodBank,
   InventoryBatch,
   Product,
+  Review,
   SalesTransaction,
   Shop,
 } from '../../types/database'
-import { ShopImpactPanel } from '../analytics/ShopImpactPanel'
-import { ShopDonationsPanel, type ShopDonationClaimRow } from '../donations/ShopDonationsPanel'
-import { ExpiryRiskRadarPanel } from '../expiry-risk/ExpiryRiskRadarPanel'
-import { assessBatchesRisk } from '../expiry-risk/riskPredictionEngine'
-import { ShopDealsPanel, type ShopDiscountOrderRow } from '../marketplace/ShopDealsPanel'
+import type { ShopDonationClaimRow } from '../donations/ShopDonationsPanel'
+import type { ShopDiscountOrderRow } from '../marketplace/ShopDealsPanel'
+import { CreateDonationDialog } from '../seller/CreateDonationDialog'
+import { CreateListingDialog } from '../seller/CreateListingDialog'
+import { MyStockSection } from '../seller/MyStockSection'
+import { SellerDashboardSection } from '../seller/SellerDashboardSection'
+import { SellerDonationsSection } from '../seller/SellerDonationsSection'
+import { SellerExpirationSection } from '../seller/SellerExpirationSection'
+import { SellerOrdersSection } from '../seller/SellerOrdersSection'
+import { SellerSellingPostsSection } from '../seller/SellerSellingPostsSection'
 import { LedgerSummaryCards, type SummaryCardKey } from './LedgerSummaryCards'
-import { ProductsAndBatchesPanel } from './ProductsAndBatchesPanel'
 import { QuickSalePanel } from './QuickSalePanel'
 import { RecentSalesLedger } from './RecentSalesLedger'
 import { SummaryDetailDrawer } from './SummaryDetailDrawer'
@@ -51,6 +51,7 @@ interface HalKhataSnapshot {
   orders: ShopDiscountOrderRow[]
   donationOffers: DonationOffer[]
   donationClaims: ShopDonationClaimRow[]
+  reviews: Review[]
   error: string | null
 }
 
@@ -67,56 +68,71 @@ async function loadHalKhataSnapshot(shopId: string): Promise<HalKhataSnapshot> {
       orders: [],
       donationOffers: [],
       donationClaims: [],
+      reviews: [],
       error: null,
     }
   }
 
-  const [catRes, prodRes, batchRes, salesRes, riskRes, listRes, orderRes, offerRes, claimRes] =
-    await Promise.all([
-      client.from('categories').select('*').order('name', { ascending: true }),
-      client.from('products').select('*').eq('shop_id', shopId).order('name', { ascending: true }),
-      client
-        .from('inventory_batches')
-        .select('*')
-        .eq('shop_id', shopId)
-        .order('expiry_date', { ascending: true }),
-      client
-        .from('sales_transactions')
-        .select('*')
-        .eq('shop_id', shopId)
-        .order('created_at', { ascending: false })
-        .limit(500),
-      client
-        .from('batch_risk_actions')
-        .select('*')
-        .eq('shop_id', shopId)
-        .order('created_at', { ascending: false })
-        .limit(100),
-      client
-        .from('discount_listings')
-        .select('*')
-        .eq('shop_id', shopId)
-        .order('created_at', { ascending: false }),
-      client
-        .from('discount_orders')
-        .select('*, customer:profiles!customer_id(full_name, phone)')
-        .eq('shop_id', shopId)
-        .order('created_at', { ascending: false })
-        .limit(100),
-      client
-        .from('donation_offers')
-        .select('*')
-        .eq('shop_id', shopId)
-        .order('created_at', { ascending: false }),
-      client
-        .from('donation_claims')
-        .select(
-          '*, food_bank:food_banks(id, organization_name, contact_person, phone, area, address)',
-        )
-        .eq('shop_id', shopId)
-        .order('created_at', { ascending: false })
-        .limit(100),
-    ])
+  const [
+    catRes,
+    prodRes,
+    batchRes,
+    salesRes,
+    riskRes,
+    listRes,
+    orderRes,
+    offerRes,
+    claimRes,
+    revRes,
+  ] = await Promise.all([
+    client.from('categories').select('*').order('name', { ascending: true }),
+    client.from('products').select('*').eq('shop_id', shopId).order('name', { ascending: true }),
+    client
+      .from('inventory_batches')
+      .select('*')
+      .eq('shop_id', shopId)
+      .order('expiry_date', { ascending: true }),
+    client
+      .from('sales_transactions')
+      .select('*')
+      .eq('shop_id', shopId)
+      .order('created_at', { ascending: false })
+      .limit(500),
+    client
+      .from('batch_risk_actions')
+      .select('*')
+      .eq('shop_id', shopId)
+      .order('created_at', { ascending: false })
+      .limit(100),
+    client
+      .from('discount_listings')
+      .select('*')
+      .eq('shop_id', shopId)
+      .order('created_at', { ascending: false }),
+    client
+      .from('discount_orders')
+      .select('*, customer:profiles!customer_id(full_name, phone)')
+      .eq('shop_id', shopId)
+      .order('created_at', { ascending: false })
+      .limit(100),
+    client
+      .from('donation_offers')
+      .select('*')
+      .eq('shop_id', shopId)
+      .order('created_at', { ascending: false }),
+    client
+      .from('donation_claims')
+      .select('*, food_bank:food_banks(id, organization_name, contact_person, phone, area, address)')
+      .eq('shop_id', shopId)
+      .order('created_at', { ascending: false })
+      .limit(100),
+    client
+      .from('reviews')
+      .select('*')
+      .eq('target_type', 'shop')
+      .eq('target_shop_id', shopId)
+      .order('updated_at', { ascending: false }),
+  ])
 
   const rawOrders = (orderRes.data ?? []) as Array<
     DiscountOrder & {
@@ -170,29 +186,18 @@ async function loadHalKhataSnapshot(shopId: string): Promise<HalKhataSnapshot> {
     orders,
     donationOffers: (offerRes.data as DonationOffer[] | null) ?? [],
     donationClaims,
+    reviews: (revRes.data as Review[] | null) ?? [],
     error,
   }
 }
 
-type HalKhataTab =
-  | 'stock'
-  | 'sale'
-  | 'risk'
-  | 'deals'
-  | 'donations'
-  | 'impact'
-  | 'ledger'
-  | 'settings'
-
 /**
- * Main mobile-first Shopkeeper workspace combining Digital Hal-Khata, Risk Radar, Deals, and Donations.
+ * Seller Business Workspace synced with SellerSidebar navigation tabs.
  */
-export function HalKhataWorkspace({
-  shop,
-  settingsSlot,
-  onShopUpdated,
-}: HalKhataWorkspaceProps) {
-  const [activeTab, setActiveTab] = useState<HalKhataTab>('stock')
+export function HalKhataWorkspace({ shop, settingsSlot }: HalKhataWorkspaceProps) {
+  const [searchParams] = useSearchParams()
+  const activeSection = (searchParams.get('tab') as SellerSectionKey) || 'dashboard'
+
   const [activeDetail, setActiveDetail] = useState<SummaryCardKey | null>(null)
   const [categories, setCategories] = useState<Category[]>([])
   const [products, setProducts] = useState<Product[]>([])
@@ -203,8 +208,16 @@ export function HalKhataWorkspace({
   const [orders, setOrders] = useState<ShopDiscountOrderRow[]>([])
   const [donationOffers, setDonationOffers] = useState<DonationOffer[]>([])
   const [donationClaims, setDonationClaims] = useState<ShopDonationClaimRow[]>([])
+  const [reviews, setReviews] = useState<Review[]>([])
   const [loadedShopId, setLoadedShopId] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
+
+  const [sellModalBatchId, setSellModalBatchId] = useState<string | null>(null)
+  const [sellModalDiscountPct, setSellModalDiscountPct] = useState<number>(30)
+  const [sellModalOpen, setSellModalOpen] = useState(false)
+
+  const [donateModalBatchId, setDonateModalBatchId] = useState<string | null>(null)
+  const [donateModalOpen, setDonateModalOpen] = useState(false)
 
   const applySnapshot = useCallback((shopId: string, snapshot: HalKhataSnapshot) => {
     setCategories(snapshot.categories)
@@ -216,6 +229,7 @@ export function HalKhataWorkspace({
     setOrders(snapshot.orders)
     setDonationOffers(snapshot.donationOffers)
     setDonationClaims(snapshot.donationClaims)
+    setReviews(snapshot.reviews)
     setLoadError(snapshot.error)
     setLoadedShopId(shopId)
   }, [])
@@ -228,10 +242,8 @@ export function HalKhataWorkspace({
   useEffect(() => {
     let active = true
     void loadHalKhataSnapshot(shop.id).then((snapshot) => {
-      if (!active) return
-      applySnapshot(shop.id, snapshot)
+      if (active) applySnapshot(shop.id, snapshot)
     })
-
     return () => {
       active = false
     }
@@ -240,205 +252,265 @@ export function HalKhataWorkspace({
   const loading = loadedShopId !== shop.id
 
   if (loading) {
-    return (
-      <div className="flex min-h-[30vh] items-center justify-center text-sm text-slate-600">
-        <Loader2 className="mr-2 h-5 w-5 animate-spin text-emerald-600" />
-        Loading Digital Hal-Khata &amp; Redistribution...
-      </div>
-    )
+    return <ListRowsSkeleton count={5} />
   }
 
-  const handleToggleDetail = (key: SummaryCardKey) => {
-    setActiveDetail((prev) => (prev === key ? null : key))
+  const openSellModal = (batchId?: string, discountPct = 30) => {
+    setSellModalBatchId(batchId ?? null)
+    setSellModalDiscountPct(discountPct)
+    setSellModalOpen(true)
   }
 
-  const atRiskAssessments = assessBatchesRisk({
-    batches,
-    products,
-    categories,
-    sales,
-    criticalThresholdDays: shop.critical_threshold_days,
-    warningThresholdDays: shop.warning_threshold_days,
-  }).filter((a) => a.riskLevel !== 'Low Risk')
+  const openDonateModal = (batchId?: string) => {
+    setDonateModalBatchId(batchId ?? null)
+    setDonateModalOpen(true)
+  }
 
-  const riskAlertCount = atRiskAssessments.length
-  const pendingPickupCount = orders.filter((o) => o.status === 'reserved').length
-  const activeDonationRequestsCount = donationClaims.filter(
-    (c) => c.status === 'pending_approval' || c.status === 'approved_reserved',
-  ).length
-
-  const tabs: {
-    id: HalKhataTab
-    label: string
-    icon: typeof Package
-    badgeCount?: number
-  }[] = [
-    { id: 'stock', label: `Stock (${batches.length})`, icon: Package },
-    { id: 'sale', label: 'Quick Sale', icon: ShoppingCart },
-    {
-      id: 'risk',
-      label: 'Risk Radar',
-      icon: AlertTriangle,
-      badgeCount: riskAlertCount,
-    },
-    {
-      id: 'deals',
-      label: 'Deals',
-      icon: Tag,
-      badgeCount: pendingPickupCount,
-    },
-    {
-      id: 'donations',
-      label: 'Donations',
-      icon: HeartHandshake,
-      badgeCount: activeDonationRequestsCount,
-    },
-    { id: 'impact', label: 'Impact', icon: BarChart3 },
-    { id: 'ledger', label: `Sales (${sales.length})`, icon: BookOpen },
-    { id: 'settings', label: 'Settings', icon: Settings },
-  ]
+  const avgRating =
+    reviews.length > 0
+      ? (reviews.reduce((s, r) => s + Number(r.rating), 0) / reviews.length).toFixed(1)
+      : null
 
   return (
     <div className="space-y-6">
       {loadError && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-[#B91C1C]">
           {loadError}
         </div>
       )}
 
-      <LedgerSummaryCards
-        sales={sales}
-        batches={batches}
-        warningThresholdDays={shop.warning_threshold_days}
-        activeDetail={activeDetail}
-        onToggleDetail={handleToggleDetail}
-      />
-
-      {activeDetail && (
-        <SummaryDetailDrawer
-          detailKey={activeDetail}
-          sales={sales}
-          products={products}
-          batches={batches}
-          criticalThresholdDays={shop.critical_threshold_days}
-          warningThresholdDays={shop.warning_threshold_days}
-          onClose={() => setActiveDetail(null)}
-        />
-      )}
-
-      {/* Clean wrapped workspace navigation tabs */}
-      <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200/80 bg-white p-2 shadow-xs">
-        {tabs.map((tab) => {
-          const Icon = tab.icon
-          const isSelected = activeTab === tab.id
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors sm:text-sm ${
-                isSelected
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-              <span>{tab.label}</span>
-              {typeof tab.badgeCount === 'number' && tab.badgeCount > 0 && (
-                <span
-                  className={`rounded-full px-1.5 py-0.5 text-[11px] font-bold ${
-                    isSelected
-                      ? 'bg-white text-emerald-700'
-                      : 'bg-amber-100 text-amber-900'
-                  }`}
-                >
-                  {tab.badgeCount}
-                </span>
-              )}
-            </button>
-          )
-        })}
-      </div>
-
-      {activeTab === 'stock' && (
-        <ProductsAndBatchesPanel
-          shop={shop}
-          categories={categories}
-          products={products}
-          batches={batches}
-          onDataChanged={refreshData}
-        />
-      )}
-
-      {activeTab === 'sale' && (
-        <QuickSalePanel
-          shop={shop}
-          products={products}
-          batches={batches}
-          onSaleRecorded={refreshData}
-        />
-      )}
-
-      {activeTab === 'risk' && (
-        <ExpiryRiskRadarPanel
+      {activeSection === 'dashboard' && (
+        <SellerDashboardSection
           shop={shop}
           categories={categories}
           products={products}
           batches={batches}
           sales={sales}
-          riskActions={riskActions}
-          onDataChanged={refreshData}
-          onShopUpdated={onShopUpdated}
-          onOpenDealsTab={() => setActiveTab('deals')}
-          onOpenDonationsTab={() => setActiveTab('donations')}
-        />
-      )}
-
-      {activeTab === 'deals' && (
-        <ShopDealsPanel
-          shop={shop}
-          products={products}
-          batches={batches}
           riskActions={riskActions}
           listings={listings}
           orders={orders}
           donationOffers={donationOffers}
-          onDataChanged={refreshData}
+          donationClaims={donationClaims}
+          onOpenSellModal={openSellModal}
+          onOpenDonateModal={openDonateModal}
         />
       )}
 
-      {activeTab === 'donations' && (
-        <ShopDonationsPanel
+      {activeSection === 'stock' && (
+        <MyStockSection
+          shop={shop}
+          categories={categories}
+          products={products}
+          batches={batches}
+          listings={listings}
+          offers={donationOffers}
+          onDataChanged={refreshData}
+          onOpenSellModal={(batchId) => openSellModal(batchId)}
+          onOpenDonateModal={(batchId) => openDonateModal(batchId)}
+        />
+      )}
+
+      {activeSection === 'expiring' && (
+        <SellerExpirationSection
           shop={shop}
           products={products}
           batches={batches}
-          riskActions={riskActions}
+          listings={listings}
+          onDataChanged={refreshData}
+          onOpenSellModal={(batchId) => openSellModal(batchId)}
+          onOpenDonateModal={(batchId) => openDonateModal(batchId)}
+        />
+      )}
+
+      {activeSection === 'deals' && (
+        <SellerSellingPostsSection
+          shop={shop}
+          categories={categories}
+          products={products}
+          batches={batches}
+          listings={listings}
+          donationOffers={donationOffers}
+          onDataChanged={refreshData}
+          onOpenCreateSellModal={() => openSellModal()}
+        />
+      )}
+
+      {activeSection === 'donations' && (
+        <SellerDonationsSection
+          categories={categories}
+          products={products}
+          batches={batches}
           offers={donationOffers}
           claims={donationClaims}
-          discountListings={listings}
+          onDataChanged={refreshData}
+          onOpenCreateDonationModal={() => openDonateModal()}
+        />
+      )}
+
+      {activeSection === 'orders' && (
+        <SellerOrdersSection
+          products={products}
+          listings={listings}
+          orders={orders}
           onDataChanged={refreshData}
         />
       )}
 
-      {activeTab === 'impact' && (
-        <ShopImpactPanel
-          shop={shop}
-          products={products}
-          batches={batches}
-          sales={sales}
-          discountListings={listings}
-          discountOrders={orders}
-          donationOffers={donationOffers}
-          donationClaims={donationClaims}
-          riskActions={riskActions}
-        />
+      {activeSection === 'sale' && (
+        <div className="space-y-6">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-[#1C2434]">POS &amp; Quick Sale</h1>
+            <p className="text-sm text-[#687181]">
+              Record in-store sales with automatic FEFO batch selection and payment tracking.
+            </p>
+          </div>
+          <LedgerSummaryCards
+            sales={sales}
+            batches={batches}
+            warningThresholdDays={shop.warning_threshold_days}
+            activeDetail={activeDetail}
+            onToggleDetail={(k) => setActiveDetail((prev) => (prev === k ? null : k))}
+          />
+          {activeDetail && (
+            <SummaryDetailDrawer
+              detailKey={activeDetail}
+              sales={sales}
+              products={products}
+              batches={batches}
+              criticalThresholdDays={shop.critical_threshold_days}
+              warningThresholdDays={shop.warning_threshold_days}
+              onClose={() => setActiveDetail(null)}
+            />
+          )}
+          <QuickSalePanel
+            shop={shop}
+            products={products}
+            batches={batches}
+            onSaleRecorded={refreshData}
+          />
+          <RecentSalesLedger sales={sales} products={products} batches={batches} />
+        </div>
       )}
 
-      {activeTab === 'ledger' && (
-        <RecentSalesLedger sales={sales.slice(0, 50)} products={products} batches={batches} />
+      {activeSection === 'store' && (
+        <div className="space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight text-[#1C2434]">My Store</h1>
+              <p className="text-sm text-[#687181]">Your public storefront profile seen by shoppers.</p>
+            </div>
+            <Link
+              to={`/stores/${shop.id}`}
+              className="inline-flex items-center gap-1.5 rounded-[10px] bg-[#E85040] px-4 py-2 text-xs font-semibold text-white hover:bg-[#C63D30]"
+            >
+              Open Public Store Page
+              <ExternalLink className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+
+          <div className="overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white">
+            <StoreCoverVisual storeName={shop.name} area={shop.area} />
+            <div className="p-6 space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-xl font-bold text-[#1C2434]">{shop.name}</h2>
+                <StatusBadge icon={Store} label={shop.status} tone="peach" />
+                {avgRating && (
+                  <span className="inline-flex items-center gap-1 text-sm font-bold text-[#1C2434]">
+                    <Star className="h-4 w-4 fill-[#F59E0B] text-[#F59E0B]" />
+                    {avgRating} ({reviews.length})
+                  </span>
+                )}
+              </div>
+              <p className="flex items-center gap-2 text-sm text-[#687181]">
+                <MapPin className="h-4 w-4 text-[#E85040]" />
+                {shop.address}, {shop.area}
+              </p>
+              <p className="flex items-center gap-2 text-sm text-[#687181]">
+                <Phone className="h-4 w-4 text-[#E85040]" />
+                {shop.phone}
+              </p>
+            </div>
+          </div>
+        </div>
       )}
 
-      {activeTab === 'settings' && settingsSlot}
+      {activeSection === 'reviews' && (
+        <div className="space-y-5">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-[#1C2434]">Store Reviews</h1>
+            <p className="text-sm text-[#687181]">
+              Feedback left by customers and verified partner organizations.
+            </p>
+          </div>
+
+          {reviews.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[#E5E7EB] bg-white p-8 text-center">
+              <p className="font-semibold text-[#1C2434]">No reviews yet</p>
+              <p className="mt-1 text-sm text-[#687181]">
+                Reviews from customers and partner organizations will appear here.
+              </p>
+            </div>
+          ) : (
+            <div className="grid gap-3 md:grid-cols-2">
+              {reviews.map((rev) => (
+                <div key={rev.id} className="rounded-2xl border border-[#E5E7EB] bg-white p-5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-bold text-[#1C2434]">{rev.reviewer_name}</span>
+                    <span className="inline-flex items-center gap-1 text-sm font-bold text-[#1C2434]">
+                      <Star className="h-4 w-4 fill-[#F59E0B] text-[#F59E0B]" />
+                      {rev.rating}.0
+                    </span>
+                  </div>
+                  <p className="mt-2 text-sm text-[#687181]">{rev.comment}</p>
+                  <p className="mt-2 text-xs text-[#687181]">
+                    {rev.reviewer_role === 'food_bank' ? 'Verified Organization' : 'Customer'} ·{' '}
+                    {new Date(rev.updated_at).toLocaleDateString('en-BD', { dateStyle: 'medium' })}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeSection === 'settings' && (
+        <div className="space-y-4">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-[#1C2434]">Store Settings</h1>
+            <p className="text-sm text-[#687181]">
+              Customize expiration alert thresholds for your store inventory.
+            </p>
+          </div>
+          {settingsSlot}
+        </div>
+      )}
+
+      <CreateListingDialog
+        key={`sell-${sellModalOpen}-${sellModalBatchId ?? 'any'}`}
+        open={sellModalOpen}
+        shop={shop}
+        products={products}
+        categories={categories}
+        batches={batches}
+        listings={listings}
+        initialBatchId={sellModalBatchId}
+        initialDiscountPct={sellModalDiscountPct}
+        onClose={() => setSellModalOpen(false)}
+        onPublished={refreshData}
+      />
+
+      <CreateDonationDialog
+        key={`don-${donateModalOpen}-${donateModalBatchId ?? 'any'}`}
+        open={donateModalOpen}
+        shop={shop}
+        products={products}
+        categories={categories}
+        batches={batches}
+        offers={donationOffers}
+        initialBatchId={donateModalBatchId}
+        onClose={() => setDonateModalOpen(false)}
+        onCreated={refreshData}
+      />
     </div>
   )
 }

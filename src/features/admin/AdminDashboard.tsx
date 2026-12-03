@@ -190,7 +190,7 @@ export function AdminDashboard() {
   if (loading) {
     return (
       <div className="flex min-h-[30vh] items-center justify-center text-sm text-slate-600">
-        <Loader2 className="mr-2 h-5 w-5 animate-spin text-emerald-600" />
+        <Loader2 className="mr-2 h-5 w-5 animate-spin text-[#E85040]" />
         Loading Admin Governance &amp; Platform Impact...
       </div>
     )
@@ -204,7 +204,7 @@ export function AdminDashboard() {
     <div className="space-y-8">
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
         <div className="flex items-center gap-3">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#FDECE7]/60 text-[#E85040]">
             <ShieldCheck className="h-6 w-6" />
           </span>
           <div>
@@ -256,7 +256,7 @@ export function AdminDashboard() {
                     <span
                       className={`rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${
                         bank.verification_status === 'verified'
-                          ? 'bg-emerald-100 text-emerald-800'
+                          ? 'bg-[#FDECE7] text-[#C63D30]'
                           : bank.verification_status === 'rejected'
                             ? 'bg-rose-100 text-rose-800'
                             : 'bg-amber-100 text-amber-800'
@@ -294,7 +294,7 @@ export function AdminDashboard() {
                       type="button"
                       disabled={busyId === bank.id || bank.verification_status === 'verified'}
                       onClick={() => handleFoodBankDecision(bank.id, 'verified')}
-                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#E85040] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#C63D30] disabled:opacity-50"
                     >
                       <Check className="h-3.5 w-3.5" />
                       Approve
@@ -319,7 +319,7 @@ export function AdminDashboard() {
       {/* Shop Review Queue */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
         <div className="flex items-center gap-2">
-          <Store className="h-5 w-5 text-emerald-700" />
+          <Store className="h-5 w-5 text-[#E85040]" />
           <h2 className="text-lg font-semibold text-slate-900">
             Shop Review &amp; Moderation ({shops.length})
           </h2>

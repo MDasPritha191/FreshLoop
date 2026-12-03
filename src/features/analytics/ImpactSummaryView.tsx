@@ -34,10 +34,10 @@ export function ImpactSummaryView({
   return (
     <div className="space-y-6">
       {/* Header Banner */}
-      <div className="rounded-2xl border border-emerald-200 bg-white p-5 shadow-xs sm:p-6">
+      <div className="rounded-2xl border border-[#E85040]/20 bg-white p-5 shadow-xs sm:p-6">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-[#FDECE7]/60 px-3 py-1 text-xs font-semibold text-[#E85040]">
               <BarChart3 className="h-3.5 w-3.5" />
               SDG 12.3 (Waste Reduction) &amp; SDG 2.1 (Zero Hunger)
             </div>
@@ -48,14 +48,14 @@ export function ImpactSummaryView({
           {networkCounts && (
             <div className="flex flex-wrap gap-2">
               <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs">
-                <Store className="h-4 w-4 text-emerald-700" />
+                <Store className="h-4 w-4 text-[#E85040]" />
                 <span>
                   <strong className="text-slate-900">{networkCounts.activeShops}</strong> Active
                   Shops
                 </span>
               </div>
               <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs">
-                <HeartHandshake className="h-4 w-4 text-emerald-700" />
+                <HeartHandshake className="h-4 w-4 text-[#E85040]" />
                 <span>
                   <strong className="text-slate-900">{networkCounts.verifiedFoodBanks}</strong>{' '}
                   Verified Food Banks
@@ -72,7 +72,7 @@ export function ImpactSummaryView({
           <h3 className="text-sm font-bold tracking-wide text-slate-800 uppercase">
             Section A — Verified Actuals (100% Confirmed Database Records)
           </h3>
-          <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+          <span className="rounded-full bg-[#FDECE7]/60 px-2.5 py-0.5 text-[11px] font-semibold text-[#C63D30]">
             Completed pickups &amp; sales only
           </span>
         </div>
@@ -81,7 +81,7 @@ export function ImpactSummaryView({
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-slate-500">Discounted Deals Rescued</span>
-              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#FDECE7]/60 text-[#E85040]">
                 <Tag className="h-4 w-4" />
               </span>
             </div>
@@ -89,7 +89,7 @@ export function ImpactSummaryView({
               {metrics.discountedUnitsRescued} units
             </p>
             <p className="mt-1 text-xs text-slate-600">
-              Customer Saved: <strong className="text-emerald-700">{formatBdt(metrics.customerMoneySavedBdt)}</strong>
+              Customer Saved: <strong className="text-[#E85040]">{formatBdt(metrics.customerMoneySavedBdt)}</strong>
             </p>
             <p className="text-[11px] text-slate-500">
               Recovery Revenue: {formatBdt(metrics.shopRecoveryRevenueBdt)} (
@@ -185,7 +185,7 @@ export function ImpactSummaryView({
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div className="rounded-xl border border-amber-200 bg-white px-3.5 py-2.5">
                 <span className="text-slate-500">Via Discount Pickups</span>
-                <p className="mt-0.5 font-bold text-emerald-700">
+                <p className="mt-0.5 font-bold text-[#E85040]">
                   ~{metrics.estimatedDiscountKg} kg
                 </p>
               </div>

@@ -14,8 +14,8 @@ export function AuthPage({ initialMode = 'signin' }: { initialMode?: 'signin' | 
   if (loading) {
     return (
       <div className="flex min-h-[40vh] items-center justify-center">
-        <div className="flex items-center gap-2 text-sm font-medium text-slate-600">
-          <Loader2 className="h-5 w-5 animate-spin text-emerald-600" />
+        <div className="flex items-center gap-2 text-sm font-medium text-[#687181]">
+          <Loader2 className="h-5 w-5 animate-spin text-[#E85040]" />
           Signing you in...
         </div>
       </div>
@@ -49,7 +49,7 @@ export function AuthPage({ initialMode = 'signin' }: { initialMode?: 'signin' | 
           <button
             type="button"
             onClick={() => void refreshAccountData()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
+            className="inline-flex items-center gap-1.5 rounded-[10px] bg-[#E85040] px-4 py-2 text-sm font-semibold text-white hover:bg-[#C63D30]"
           >
             <RefreshCw className="h-4 w-4" />
             Retry

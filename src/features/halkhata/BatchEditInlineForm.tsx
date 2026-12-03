@@ -73,7 +73,7 @@ export function BatchEditInlineForm({
   return (
     <form
       onSubmit={handleSave}
-      className="space-y-3 rounded-xl border border-emerald-300 bg-white p-3.5 text-xs shadow-xs"
+      className="space-y-3 rounded-xl border border-[#E85040]/30 bg-white p-3.5 text-xs shadow-xs"
     >
       <div className="flex items-center justify-between">
         <span className="font-semibold text-slate-900">Edit Batch</span>
@@ -177,7 +177,7 @@ export function BatchEditInlineForm({
         <button
           type="submit"
           disabled={saving}
-          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+          className="inline-flex items-center gap-1 rounded-lg bg-[#E85040] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#C63D30] disabled:opacity-60"
         >
           {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
           Save Batch

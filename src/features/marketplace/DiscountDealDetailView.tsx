@@ -3,18 +3,22 @@ import {
   CheckCircle2,
   Clock,
   Info,
-  Loader2,
   MapPin,
   Package,
   Phone,
-  ShoppingBag,
+  ShieldAlert,
   Star,
-  Tag,
 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { ProductCard } from '../../components/marketplace/ProductCard'
+import { EmptyState } from '../../components/ui/EmptyState'
+import { ProductGridSkeleton } from '../../components/ui/LoadingSkeleton'
+import { ProductVisual } from '../../components/ui/ProductVisual'
+import { StatusBadge } from '../../components/ui/StatusBadge'
 import { useAuth } from '../../context/useAuth'
 import { useCart } from '../../context/useCart'
+import { useToast } from '../../context/useToast'
 import { supabase } from '../../lib/supabase'
 import type {
   Category,
@@ -26,8 +30,15 @@ import type {
   Shop,
 } from '../../types/database'
 import { formatBdt, formatProductSpec, getDaysUntilExpiry } from '../halkhata/halkhataUtils'
-import { WeightAmountSelector } from './WeightAmountSelector'
-import { formatGrams, getGramsPerUnit } from './weightPricingUtils'
+import { MeasurementPurchaseSelector } from './MeasurementPurchaseSelector'
+import {
+  filterLiveDeals,
+  getDealRemainingUnits,
+  loadDiscoverySnapshot,
+  unwrapOne,
+  type MarketplaceListingRow,
+} from './marketplaceData'
+import { formatMeasurementFromUnits } from './weightPricingUtils'
 
 interface DealDetailData {
   listing: DiscountListing
@@ -36,30 +47,26 @@ interface DealDetailData {
   batch: InventoryBatch
   shop: Shop
   shopReviews: Review[]
+  relatedDeals: MarketplaceListingRow[]
   fetchedAtMs: number
 }
 
-function unwrapOne<T>(val: T | T[] | null): T | null {
-  if (!val) return null
-  return Array.isArray(val) ? (val[0] ?? null) : val
-}
-
 /**
- * Dedicated product detail page with dual Weight (g) / Amount (৳) purchase calculator,
- * shop trust reviews, Add to Basket, and immediate Reserve Now support.
+ * Redesigned Product Details page (Section 8) with 2-column desktop layout,
+ * unified Weight/Volume/Quantity/Amount selector, Add to Cart, immediate Reserve Now,
+ * store/product reviews, and related products.
  */
 export function DiscountDealDetailView() {
   const { listingId } = useParams<{ listingId: string }>()
   const { user, profile } = useAuth()
-  const { items: basketItems, upsertItem } = useCart()
+  const { items: basketItems, upsertItem, openCart } = useCart()
+  const { showToast } = useToast()
 
   const [detail, setDetail] = useState<DealDetailData | null>(null)
   const [loadedListingId, setLoadedListingId] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [pickupNote, setPickupNote] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
-  const [basketFeedback, setBasketFeedback] = useState<string | null>(null)
   const [createdOrder, setCreatedOrder] = useState<DiscountOrder | null>(null)
 
   const loadDeal = useCallback(async (id: string) => {
@@ -88,7 +95,7 @@ export function DiscountDealDetailView() {
     }
 
     if (!data) {
-      setLoadError('Discount deal not found or no longer accessible.')
+      setLoadError('This product listing is unavailable.')
       setDetail(null)
       setLoadedListingId(id)
       return
@@ -102,18 +109,29 @@ export function DiscountDealDetailView() {
     const category = rawProduct?.category ? unwrapOne(rawProduct.category) : null
 
     if (!rawProduct || !batch || !shop) {
-      setLoadError('Deal details are incomplete.')
+      setLoadError('Product details are incomplete.')
       setDetail(null)
       setLoadedListingId(id)
       return
     }
 
-    const { data: revData } = await client
-      .from('reviews')
-      .select('*')
-      .eq('target_type', 'shop')
-      .eq('target_shop_id', shop.id)
-      .order('updated_at', { ascending: false })
+    const [revRes, snap] = await Promise.all([
+      client
+        .from('reviews')
+        .select('*')
+        .eq('target_type', 'shop')
+        .eq('target_shop_id', shop.id)
+        .order('updated_at', { ascending: false }),
+      loadDiscoverySnapshot({ includeDonations: false }),
+    ])
+
+    const relatedDeals = filterLiveDeals(snap.listings, snap.fetchedAtMs)
+      .filter(
+        (d) =>
+          d.id !== id &&
+          (d.shop_id === shop.id || d.product?.category_id === rawProduct.category_id),
+      )
+      .slice(0, 4)
 
     setDetail({
       listing: data,
@@ -121,7 +139,8 @@ export function DiscountDealDetailView() {
       category,
       batch,
       shop,
-      shopReviews: (revData as Review[] | null) ?? [],
+      shopReviews: (revRes.data as Review[] | null) ?? [],
+      relatedDeals,
       fetchedAtMs: Date.now(),
     })
     setLoadError(null)
@@ -132,76 +151,37 @@ export function DiscountDealDetailView() {
     if (!listingId) return
     let active = true
     void Promise.resolve().then(async () => {
-      if (!active) return
-      await loadDeal(listingId)
+      if (active) await loadDeal(listingId)
     })
     return () => {
       active = false
     }
   }, [listingId, loadDeal])
 
-  if (!user) {
-    return (
-      <div className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-6 shadow-xs sm:p-8">
-        <div className="flex items-center gap-3">
-          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
-            <ShoppingBag className="h-6 w-6" />
-          </span>
-          <div>
-            <h1 className="text-xl font-bold text-slate-900">Sign In to View &amp; Reserve Deal</h1>
-            <p className="text-sm text-slate-600">
-              Sign in with your FreshLoop customer account to choose exact weight or amount and
-              reserve this deal.
-            </p>
-          </div>
-        </div>
-        <div className="mt-5 flex flex-wrap gap-3">
-          <Link
-            to="/auth"
-            className="rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
-          >
-            Sign In / Create Account
-          </Link>
-          <Link
-            to="/marketplace"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Back to Marketplace
-          </Link>
-        </div>
-      </div>
-    )
-  }
-
   const loading = Boolean(listingId && loadedListingId !== listingId)
 
   if (loading) {
     return (
-      <div className="flex min-h-[35vh] items-center justify-center text-sm text-slate-600">
-        <Loader2 className="mr-2 h-5 w-5 animate-spin text-emerald-600" />
-        Loading deal details...
+      <div className="space-y-6">
+        <div className="h-5 w-40 animate-pulse rounded bg-slate-100" />
+        <ProductGridSkeleton count={2} />
       </div>
     )
   }
 
   if (loadError || !detail) {
     return (
-      <div className="mx-auto max-w-xl rounded-2xl border border-rose-200 bg-white p-6 shadow-xs">
-        <p className="font-bold text-slate-900">Unable to load deal details</p>
-        <p className="mt-1 text-sm text-rose-700">{loadError ?? 'Deal unavailable.'}</p>
-        <Link
-          to="/marketplace"
-          className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-700 hover:text-emerald-800"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Back to Discount Marketplace
-        </Link>
-      </div>
+      <EmptyState
+        icon={ShieldAlert}
+        title="Product Unavailable"
+        description={loadError ?? 'This listing could not be found.'}
+        actionLabel="Back to Explore"
+        actionTo="/marketplace"
+      />
     )
   }
 
-  const { listing, product, category, batch, shop, shopReviews, fetchedAtMs } = detail
+  const { listing, product, category, batch, shop, shopReviews, relatedDeals, fetchedAtMs } = detail
   const daysLeft = getDaysUntilExpiry(batch.expiry_date)
   const isExpired = batch.status === 'expired' || daysLeft < 0
   const deadlinePassed = new Date(listing.pickup_deadline).getTime() <= fetchedAtMs
@@ -219,353 +199,358 @@ export function DiscountDealDetailView() {
     !deadlinePassed &&
     maxReservable > 0
 
-  const gramsPerUnit = getGramsPerUnit(product)
-  const maxAvailableGrams =
-    gramsPerUnit !== null ? Math.floor(maxReservable * gramsPerUnit) : null
+  const canPurchase = !profile || profile.role === 'customer'
   const inBasket = basketItems.find((i) => i.listingId === listing.id)
-
   const unitSavings = Math.max(
     Number(listing.original_unit_price) - Number(listing.discounted_unit_price),
     0,
   )
-
   const avgShopRating =
     shopReviews.length > 0
-      ? (shopReviews.reduce((sum, r) => sum + Number(r.rating), 0) / shopReviews.length).toFixed(1)
+      ? Number(
+          (shopReviews.reduce((sum, r) => sum + Number(r.rating), 0) / shopReviews.length).toFixed(
+            1,
+          ),
+        )
       : null
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8 pb-6">
       <Link
         to="/marketplace"
-        className="inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-700 hover:text-emerald-800"
+        className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#687181] hover:text-[#1C2434]"
       >
         <ArrowLeft className="h-4 w-4" />
-        Back to Discount Marketplace
+        Back to Marketplace
       </Link>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        {/* Left 2 Columns: Product, Price, Shop Trust & Pickup Details */}
-        <div className="space-y-5 lg:col-span-2">
-          <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs">
+      {/* Top 2-Column Section */}
+      <div className="grid gap-6 lg:grid-cols-12">
+        {/* Left Column: Large Visual */}
+        <div className="lg:col-span-5">
+          <div className="relative overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white">
+            <ProductVisual
+              productName={product.name}
+              categoryName={category?.name}
+              size="lg"
+              className="aspect-[4/3] w-full"
+            />
+            {Number(listing.discount_percent) > 0 && (
+              <span className="absolute top-3.5 left-3.5 rounded-lg bg-[#E85040] px-3 py-1 text-xs font-bold text-white">
+                -{Math.round(Number(listing.discount_percent))}% OFF
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Right Column: Name, Store, Pricing, Stock & Purchasing Controls */}
+        <div className="space-y-5 lg:col-span-7">
+          <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5 sm:p-6">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
-                {category?.name ?? 'Grocery'}
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">
-                <Tag className="h-3.5 w-3.5" />
-                {Number(listing.discount_percent)}% OFF
-              </span>
-              <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-600">
-                Batch {batch.batch_code}
-              </span>
+              <StatusBadge label={category?.name ?? 'Grocery'} tone="neutral" />
+              <StatusBadge
+                icon={Clock}
+                label={
+                  isExpired
+                    ? 'Expired'
+                    : daysLeft === 0
+                      ? 'Expires today'
+                      : `Expires in ${daysLeft} day${daysLeft === 1 ? '' : 's'}`
+                }
+                tone={isExpired ? 'danger' : daysLeft <= 2 ? 'warning' : 'peach'}
+              />
             </div>
 
-            <h1 className="mt-4 text-2xl font-bold text-slate-900 sm:text-3xl">{product.name}</h1>
-            <p className="mt-1 text-sm font-semibold text-emerald-700">
-              {formatProductSpec(product)}
-            </p>
+            <h1 className="mt-3 text-2xl font-bold tracking-tight text-[#1C2434] sm:text-3xl">
+              {product.name}
+            </h1>
 
-            <div className="mt-5 grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs sm:grid-cols-3">
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-[#687181]">
+              <Link
+                to={`/stores/${shop.id}`}
+                className="font-semibold text-[#1C2434] hover:text-[#E85040] hover:underline"
+              >
+                {shop.name}
+              </Link>
+              <span>· {shop.area}</span>
+              {avgShopRating !== null && (
+                <Link
+                  to={`/stores/${shop.id}?tab=reviews`}
+                  className="inline-flex items-center gap-1 rounded-full bg-[#F8F9FC] px-2.5 py-0.5 text-xs font-semibold text-[#1C2434]"
+                >
+                  <Star className="h-3.5 w-3.5 fill-[#F59E0B] text-[#F59E0B]" />
+                  {avgShopRating.toFixed(1)} ({shopReviews.length})
+                </Link>
+              )}
+            </div>
+
+            {/* Price & Stock Strip */}
+            <div className="mt-5 flex flex-wrap items-end justify-between gap-4 border-y border-[#E5E7EB] py-4">
               <div>
-                <span className="text-slate-500">Discounted Price</span>
-                <div className="mt-0.5 flex items-baseline gap-2 tabular-nums">
-                  <span className="text-xl font-bold text-emerald-700">
+                <div className="flex items-baseline gap-2.5 tabular-nums">
+                  <span className="text-3xl font-bold text-[#1C2434]">
                     {formatBdt(Number(listing.discounted_unit_price))}
                   </span>
-                  <span className="text-xs text-slate-400 line-through">
+                  <span className="text-base text-[#687181] line-through">
                     {formatBdt(Number(listing.original_unit_price))}
                   </span>
-                  <span className="text-xs text-slate-500">/ {product.unit}</span>
+                  <span className="text-sm text-[#687181]">/ {product.unit}</span>
                 </div>
-                <p className="text-[11px] text-slate-500">
-                  Save {formatBdt(unitSavings)} per {product.unit}
-                </p>
+                {unitSavings > 0 && (
+                  <p className="mt-0.5 text-xs font-semibold text-[#E85040]">
+                    Save {formatBdt(unitSavings)} per {product.unit}
+                  </p>
+                )}
               </div>
 
-              <div>
-                <span className="text-slate-500">Remaining Stock</span>
-                <p className="mt-0.5 text-xl font-bold text-slate-900 tabular-nums">
-                  {maxAvailableGrams !== null
-                    ? formatGrams(maxAvailableGrams)
-                    : `${maxReservable} ${product.unit}`}
-                </p>
-                <p className="text-[11px] text-slate-500">
-                  of {Number(listing.listed_quantity)} {product.unit} listed
-                </p>
-              </div>
-
-              <div>
-                <span className="text-slate-500">Expiry Date</span>
-                <p className="mt-0.5 text-lg font-bold text-slate-900">{batch.expiry_date}</p>
-                <p className="text-[11px] font-medium text-amber-700">
-                  {isExpired
-                    ? 'Expired — locked'
-                    : daysLeft === 0
-                      ? 'Best before today'
-                      : `${daysLeft} day(s) remaining`}
+              <div className="text-left sm:text-right">
+                <p className="text-xs text-[#687181]">Available Stock</p>
+                <p className="text-sm font-bold text-[#1C2434] tabular-nums">
+                  {formatMeasurementFromUnits(maxReservable, product)}
                 </p>
               </div>
             </div>
 
             {batchAvailable < listingRemaining && (
-              <div className="mt-4 flex items-start gap-2 rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs text-sky-900">
-                <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-700" />
+              <div className="mt-4 flex items-start gap-2 rounded-xl border border-[#E5E7EB] bg-[#F8F9FC] p-3 text-xs text-[#687181]">
+                <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#E85040]" />
                 <span>
-                  This shop shares stock from batch <strong>{batch.batch_code}</strong> across
-                  store sales &amp; donations.{' '}
-                  <strong>
-                    {batchAvailable} {product.unit}
-                  </strong>{' '}
-                  currently remain unreserved in storage.
+                  Shared store inventory: <strong>{formatMeasurementFromUnits(batchAvailable, product)}</strong>{' '}
+                  currently remain unreserved.
                 </span>
               </div>
             )}
 
-            <div className="mt-5 space-y-2.5 border-t border-slate-100 pt-5 text-sm text-slate-700">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
-                  Seller Shop &amp; Pickup Details
-                </h2>
-                <Link
-                  to={`/reviews?type=shop&shopId=${shop.id}`}
-                  className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-100"
-                >
-                  <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
-                  {avgShopRating
-                    ? `${avgShopRating} (${shopReviews.length} review${shopReviews.length > 1 ? 's' : ''})`
-                    : 'No reviews yet — Rate shop'}
-                </Link>
-              </div>
+            {/* Purchasing Controls */}
+            <div className="mt-5">
+              {createdOrder ? (
+                <div className="space-y-4">
+                  <div className="rounded-xl border border-[#E85040]/25 bg-[#FDECE7] p-4 text-sm text-[#1C2434]">
+                    <div className="flex items-center gap-2 font-bold text-[#C63D30]">
+                      <CheckCircle2 className="h-4 w-4" />
+                      Order Confirmed!
+                    </div>
+                    <p className="mt-1.5 text-xs">
+                      Order ID: <strong className="font-mono">{createdOrder.order_code}</strong> ·{' '}
+                      <strong>{formatMeasurementFromUnits(Number(createdOrder.quantity), product)}</strong> ·{' '}
+                      Total: <strong>{formatBdt(Number(createdOrder.total_amount))}</strong>
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2.5">
+                    <Link
+                      to="/orders"
+                      className="rounded-[10px] bg-[#E85040] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#C63D30]"
+                    >
+                      View My Orders
+                    </Link>
+                    <Link
+                      to="/marketplace"
+                      className="rounded-[10px] border border-[#E5E7EB] bg-white px-4 py-2.5 text-sm font-semibold text-[#1C2434] hover:bg-[#F8F9FC]"
+                    >
+                      Continue Exploring
+                    </Link>
+                  </div>
+                </div>
+              ) : !canPurchase ? (
+                <div className="rounded-xl border border-[#E5E7EB] bg-[#F8F9FC] p-4 text-xs text-[#687181]">
+                  You are signed in as a <strong>{profile?.role.replace('_', ' ')}</strong>. Only
+                  Customer accounts can purchase discounted items.
+                </div>
+              ) : !isReservable ? (
+                <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-xs font-medium text-[#B91C1C]">
+                  This product is no longer available for purchase.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {submitError && (
+                    <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-[#B91C1C]">
+                      {submitError}
+                    </div>
+                  )}
 
-              <p className="flex items-start gap-2">
-                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
-                <span>
-                  <strong>{shop.name}</strong> — {shop.address}, {shop.area}
-                </span>
-              </p>
-              <p className="flex items-center gap-2">
-                <Phone className="h-4 w-4 shrink-0 text-emerald-700" />
-                <span>{shop.phone}</span>
-              </p>
-              <p className="flex items-center gap-2">
-                <Clock className="h-4 w-4 shrink-0 text-amber-600" />
-                <span>
-                  Reserve &amp; pick up by:{' '}
-                  <strong>
-                    {new Date(listing.pickup_deadline).toLocaleString('en-BD', {
-                      dateStyle: 'medium',
-                      timeStyle: 'short',
-                    })}
-                  </strong>
-                </span>
-              </p>
-              {listing.pickup_instructions && (
-                <p className="flex items-start gap-2 text-xs text-slate-600">
-                  <Package className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
-                  <span>Instructions: {listing.pickup_instructions}</span>
-                </p>
+                  <MeasurementPurchaseSelector
+                    product={product}
+                    discountedUnitPrice={Number(listing.discounted_unit_price)}
+                    originalUnitPrice={Number(listing.original_unit_price)}
+                    maxAvailableUnits={maxReservable}
+                    initialMode={inBasket?.inputMode}
+                    initialRawValue={inBasket?.rawInput}
+                    submitting={submitting}
+                    submitLabel={inBasket ? 'Update Cart' : 'Add to Cart'}
+                    secondarySubmitLabel={user ? 'Reserve Now' : undefined}
+                    onSubmitSelection={(calc, mode, rawInput) => {
+                      upsertItem({
+                        listingId: listing.id,
+                        shopId: shop.id,
+                        shopName: shop.name,
+                        shopArea: shop.area,
+                        productName: product.name,
+                        productSpec: formatProductSpec(product),
+                        categoryName: category?.name,
+                        unit: product.unit,
+                        packageSize: Number(product.package_size ?? 1),
+                        packageUnit: product.package_unit,
+                        discountedUnitPrice: Number(listing.discounted_unit_price),
+                        originalUnitPrice: Number(listing.original_unit_price),
+                        maxAvailableUnits: maxReservable,
+                        pickupDeadline: listing.pickup_deadline,
+                        inputMode: mode,
+                        rawInput,
+                        quantityUnits: calc.quantityUnits,
+                        grams: calc.grams,
+                        totalPrice: calc.totalPrice,
+                        originalTotalPrice: calc.originalTotalPrice,
+                        savingsAmount: calc.savingsAmount,
+                      })
+                      showToast({
+                        title: 'Product added to cart',
+                        description: `${product.name} · ${calc.measurementLabel} (${formatBdt(calc.totalPrice)})`,
+                        variant: 'coral',
+                      })
+                      openCart()
+                    }}
+                    onSecondarySubmit={async (calc) => {
+                      if (!supabase || !user) return
+                      setSubmitError(null)
+                      setSubmitting(true)
+                      try {
+                        const { data, error } = await supabase.rpc('reserve_discount_order', {
+                          p_listing_id: listing.id,
+                          p_quantity: calc.quantityUnits,
+                          p_customer_note: null,
+                        })
+                        if (error) {
+                          setSubmitError(error.message)
+                          return
+                        }
+                        setCreatedOrder(data as DiscountOrder)
+                        showToast({
+                          title: 'Order confirmed',
+                          description: `Order ${(data as DiscountOrder).order_code} reserved for pickup.`,
+                          variant: 'coral',
+                        })
+                        await loadDeal(listing.id)
+                      } finally {
+                        setSubmitting(false)
+                      }
+                    }}
+                  />
+                </div>
               )}
             </div>
           </div>
-
-          {/* Shop Reviews Preview */}
-          <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-bold text-slate-900">Reviews for {shop.name}</h2>
-              <Link
-                to={`/reviews?type=shop&shopId=${shop.id}`}
-                className="text-xs font-semibold text-emerald-700 hover:underline"
-              >
-                {shopReviews.length > 0 ? 'See all / Write review' : 'Write a review'}
-              </Link>
-            </div>
-
-            {shopReviews.length === 0 ? (
-              <p className="mt-2 text-xs text-slate-500">
-                No reviews yet. Customers and verified food banks can rate this shop after pickup.
-              </p>
-            ) : (
-              <div className="mt-3 space-y-2.5">
-                {shopReviews.slice(0, 3).map((rev) => (
-                  <div key={rev.id} className="rounded-xl border border-slate-100 bg-slate-50 p-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-slate-800">
-                        {rev.reviewer_name}{' '}
-                        <span className="font-normal text-slate-500">
-                          ({rev.reviewer_role === 'food_bank' ? 'Verified Food Bank' : 'Customer'})
-                        </span>
-                      </span>
-                      <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-700">
-                        <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
-                        {rev.rating}/5
-                      </span>
-                    </div>
-                    <p className="mt-1 text-xs text-slate-700">{rev.comment}</p>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Right Column: Dual Weight/Amount Purchase Box */}
-        <div className="lg:col-span-1">
-          <div className="rounded-2xl border border-emerald-200 bg-white p-6 shadow-xs lg:sticky lg:top-20">
-            <div className="flex items-center gap-2">
-              <ShoppingBag className="h-5 w-5 text-emerald-700" />
-              <h2 className="text-lg font-bold text-slate-900">Select Weight or Amount</h2>
-            </div>
-
-            {createdOrder ? (
-              <div className="mt-4 space-y-4">
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
-                  <div className="flex items-center gap-2 font-bold">
-                    <CheckCircle2 className="h-4 w-4 text-emerald-700" />
-                    Deal Reserved!
-                  </div>
-                  <p className="mt-1.5 text-xs">
-                    Order Code: <strong className="font-mono">{createdOrder.order_code}</strong>
-                  </p>
-                  <p className="mt-1 text-xs">
-                    Reserved{' '}
-                    <strong>
-                      {gramsPerUnit !== null
-                        ? formatGrams(Number(createdOrder.quantity) * gramsPerUnit)
-                        : `${Number(createdOrder.quantity)} ${product.unit}`}
-                    </strong>{' '}
-                    of {product.name}. Pay{' '}
-                    <strong>{formatBdt(Number(createdOrder.total_amount))}</strong> at pickup.
-                  </p>
-                </div>
-
-                <div className="flex flex-col gap-2">
-                  <Link
-                    to="/marketplace?tab=reservations"
-                    className="rounded-xl bg-emerald-600 px-4 py-2.5 text-center text-sm font-semibold text-white hover:bg-emerald-700"
-                  >
-                    View My Reservations
-                  </Link>
-                  <Link
-                    to="/marketplace"
-                    className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-center text-sm font-semibold text-slate-700 hover:bg-slate-50"
-                  >
-                    Browse More Deals
-                  </Link>
-                </div>
-              </div>
-            ) : profile && profile.role !== 'customer' ? (
-              <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-700">
-                You are signed in as a <strong>{profile.role.replace('_', ' ')}</strong>. Only
-                Customer accounts can reserve marketplace items.
-              </div>
-            ) : !isReservable ? (
-              <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
-                This discount deal is no longer open for new reservations.
-              </div>
-            ) : (
-              <div className="mt-4 space-y-4">
-                {submitError && (
-                  <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-800">
-                    {submitError}
-                  </div>
-                )}
-
-                {basketFeedback && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs text-emerald-900">
-                    <span>{basketFeedback}</span>
-                    <Link
-                      to="/marketplace?view=basket"
-                      className="font-bold text-emerald-800 underline"
-                    >
-                      Open Basket
-                    </Link>
-                  </div>
-                )}
-
-                <div>
-                  <label htmlFor="dealNote" className="block text-xs font-medium text-slate-700">
-                    Pickup Note (Optional, for instant reserve)
-                  </label>
-                  <input
-                    id="dealNote"
-                    type="text"
-                    value={pickupNote}
-                    onChange={(e) => setPickupNote(e.target.value)}
-                    placeholder="e.g., Will arrive at 6:30 PM"
-                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-emerald-600 focus:outline-none"
-                  />
-                </div>
-
-                <WeightAmountSelector
-                  product={product}
-                  discountedUnitPrice={Number(listing.discounted_unit_price)}
-                  originalUnitPrice={Number(listing.original_unit_price)}
-                  maxAvailableUnits={maxReservable}
-                  initialMode={inBasket?.inputMode}
-                  initialRawValue={inBasket?.rawInput}
-                  submitting={submitting}
-                  submitLabel={inBasket ? 'Update Basket' : 'Add to Basket'}
-                  secondarySubmitLabel="Reserve Now"
-                  onSubmitSelection={(calc, mode, rawInput) => {
-                    upsertItem({
-                      listingId: listing.id,
-                      shopId: shop.id,
-                      shopName: shop.name,
-                      shopArea: shop.area,
-                      productName: product.name,
-                      productSpec: formatProductSpec(product),
-                      unit: product.unit,
-                      packageSize: Number(product.package_size ?? 1),
-                      packageUnit: product.package_unit,
-                      discountedUnitPrice: Number(listing.discounted_unit_price),
-                      originalUnitPrice: Number(listing.original_unit_price),
-                      maxAvailableUnits: maxReservable,
-                      pickupDeadline: listing.pickup_deadline,
-                      inputMode: mode,
-                      rawInput,
-                      quantityUnits: calc.quantityUnits,
-                      grams: calc.grams,
-                      totalPrice: calc.totalPrice,
-                      originalTotalPrice: calc.originalTotalPrice,
-                      savingsAmount: calc.savingsAmount,
-                    })
-                    setSubmitError(null)
-                    setBasketFeedback(
-                      `${inBasket ? 'Updated' : 'Added'} ${
-                        calc.grams !== null
-                          ? formatGrams(calc.grams)
-                          : `${calc.quantityUnits} ${product.unit}`
-                      } (${formatBdt(calc.totalPrice)}) in your basket.`,
-                    )
-                  }}
-                  onSecondarySubmit={async (calc) => {
-                    if (!supabase) return
-                    setSubmitError(null)
-                    setBasketFeedback(null)
-                    setSubmitting(true)
-                    try {
-                      const { data, error } = await supabase.rpc('reserve_discount_order', {
-                        p_listing_id: listing.id,
-                        p_quantity: calc.quantityUnits,
-                        p_customer_note: pickupNote.trim() || null,
-                      })
-                      if (error) {
-                        setSubmitError(error.message)
-                        return
-                      }
-                      setCreatedOrder(data as DiscountOrder)
-                      await loadDeal(listing.id)
-                    } finally {
-                      setSubmitting(false)
-                    }
-                  }}
-                />
-              </div>
-            )}
-          </div>
         </div>
       </div>
+
+      {/* Lower Details: Product Info, Pickup Details & Reviews */}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5 sm:p-6">
+          <h2 className="text-lg font-bold text-[#1C2434]">Product &amp; Store Details</h2>
+          <div className="mt-4 space-y-3 text-sm text-[#687181]">
+            <p className="flex items-start gap-2.5">
+              <Package className="mt-0.5 h-4 w-4 shrink-0 text-[#E85040]" />
+              <span>
+                Pack specification: <strong className="text-[#1C2434]">{formatProductSpec(product)}</strong> ·
+                Batch <span className="font-mono text-xs">{batch.batch_code}</span> · Expires{' '}
+                <strong className="text-[#1C2434]">{batch.expiry_date}</strong>
+              </span>
+            </p>
+            <p className="flex items-start gap-2.5">
+              <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#E85040]" />
+              <span>
+                <strong className="text-[#1C2434]">{shop.name}</strong> — {shop.address}, {shop.area}
+              </span>
+            </p>
+            <p className="flex items-center gap-2.5">
+              <Phone className="h-4 w-4 shrink-0 text-[#E85040]" />
+              <span>{shop.phone}</span>
+            </p>
+            <p className="flex items-center gap-2.5">
+              <Clock className="h-4 w-4 shrink-0 text-[#F59E0B]" />
+              <span>
+                Collect before:{' '}
+                <strong className="text-[#1C2434]">
+                  {new Date(listing.pickup_deadline).toLocaleString('en-BD', {
+                    dateStyle: 'medium',
+                    timeStyle: 'short',
+                  })}
+                </strong>
+              </span>
+            </p>
+            {listing.pickup_instructions && (
+              <p className="rounded-xl bg-[#F8F9FC] p-3 text-xs text-[#1C2434]">
+                Pickup note: {listing.pickup_instructions}
+              </p>
+            )}
+          </div>
+        </div>
+
+        {/* Store Reviews */}
+        <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5 sm:p-6">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-lg font-bold text-[#1C2434]">Store Reviews</h2>
+            <Link
+              to={`/stores/${shop.id}?tab=reviews`}
+              className="text-xs font-semibold text-[#E85040] hover:underline"
+            >
+              See all / Write review →
+            </Link>
+          </div>
+
+          {shopReviews.length === 0 ? (
+            <p className="mt-4 text-sm text-[#687181]">
+              No reviews for {shop.name} yet.
+            </p>
+          ) : (
+            <div className="mt-4 space-y-3">
+              {shopReviews.slice(0, 3).map((rev) => (
+                <div key={rev.id} className="rounded-xl border border-[#E5E7EB] bg-[#F8F9FC] p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#1C2434]">
+                      {rev.reviewer_name}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-xs font-bold text-[#1C2434]">
+                      <Star className="h-3.5 w-3.5 fill-[#F59E0B] text-[#F59E0B]" />
+                      {rev.rating}.0
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs leading-relaxed text-[#687181]">{rev.comment}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Related Products */}
+      {relatedDeals.length > 0 && (
+        <section className="space-y-4">
+          <h2 className="text-xl font-bold text-[#1C2434]">Related Products</h2>
+          <div className="grid grid-cols-2 gap-3.5 sm:gap-4 md:grid-cols-3 xl:grid-cols-4">
+            {relatedDeals.map((rel) => (
+              <ProductCard
+                key={rel.id}
+                item={{
+                  id: rel.id,
+                  productName: rel.product?.name ?? 'Product',
+                  unit: rel.product?.unit ?? 'unit',
+                  packageSize: Number(rel.product?.package_size ?? 1),
+                  packageUnit: rel.product?.package_unit ?? rel.product?.unit ?? 'unit',
+                  shopId: rel.shop?.id ?? rel.shop_id,
+                  shopName: rel.shop?.name ?? 'Store',
+                  expiryDate: rel.batch?.expiry_date ?? '',
+                  discountedPrice: Number(rel.discounted_unit_price),
+                  originalPrice: Number(rel.original_unit_price),
+                  discountPercent: Number(rel.discount_percent),
+                  availableQuantity: getDealRemainingUnits(rel),
+                  mode: 'sale',
+                  to: `/marketplace/deal/${rel.id}`,
+                }}
+              />
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   )
 }

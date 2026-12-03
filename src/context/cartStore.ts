@@ -8,6 +8,7 @@ export interface BasketItem {
   shopArea: string
   productName: string
   productSpec: string
+  categoryName?: string
   unit: string
   packageSize: number
   packageUnit: string
@@ -24,16 +25,43 @@ export interface BasketItem {
   savingsAmount: number
 }
 
+export interface DonationBasketItem {
+  offerId: string
+  shopId: string
+  shopName: string
+  shopArea: string
+  productName: string
+  productSpec: string
+  categoryName?: string
+  unit: string
+  packageSize: number
+  packageUnit: string
+  quantityUnits: number
+  grams: number | null
+  maxAvailableUnits: number
+  collectionDeadline: string
+  pickupNote: string
+}
+
 export interface CartContextValue {
   items: BasketItem[]
+  donationItems: DonationBasketItem[]
   itemCount: number
+  donationCount: number
+  totalCount: number
   totalPayable: number
   totalOriginal: number
   totalSavings: number
   totalGrams: number
+  isDrawerOpen: boolean
+  openCart: () => void
+  closeCart: () => void
   upsertItem: (item: BasketItem) => void
   removeItem: (listingId: string) => void
+  upsertDonationItem: (item: DonationBasketItem) => void
+  removeDonationItem: (offerId: string) => void
   clearBasket: () => void
+  clearDonationBasket: () => void
 }
 
 export const CartContext = createContext<CartContextValue | undefined>(undefined)

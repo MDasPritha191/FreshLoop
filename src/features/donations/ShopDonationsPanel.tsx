@@ -66,7 +66,7 @@ function getDefaultCollectionDeadlineLocal(expiryDateIso: string): string {
 }
 
 const OFFER_STATUS_STYLES: Record<DonationOfferStatus, string> = {
-  open: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  open: 'bg-[#FDECE7]/60 text-[#E85040] border-[#E85040]/20',
   fully_claimed: 'bg-sky-50 text-sky-800 border-sky-200',
   closed: 'bg-slate-100 text-slate-600 border-slate-200',
   expired: 'bg-rose-50 text-rose-800 border-rose-200',
@@ -83,7 +83,7 @@ const CLAIM_STATUS_LABELS: Record<DonationClaimStatus, string> = {
 const CLAIM_STATUS_STYLES: Record<DonationClaimStatus, string> = {
   pending_approval: 'bg-amber-100 text-amber-900',
   approved_reserved: 'bg-sky-100 text-sky-900',
-  collected: 'bg-emerald-100 text-emerald-800',
+  collected: 'bg-[#FDECE7] text-[#C63D30]',
   rejected: 'bg-rose-100 text-rose-800',
   cancelled: 'bg-slate-200 text-slate-700',
 }
@@ -463,7 +463,7 @@ export function ShopDonationsPanel({
               ? 'Each batch can only have one open donation offer at a time — edit quantity below'
               : undefined
           }
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#E85040] px-4 py-2 text-xs font-semibold text-white hover:bg-[#C63D30] disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Plus className="h-4 w-4" />
           {eligibleBatches.length > 0 && postableBatches.length === 0
@@ -479,17 +479,17 @@ export function ShopDonationsPanel({
       )}
 
       {successMsg && (
-        <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
-          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+        <div className="flex items-start gap-2 rounded-xl border border-[#E85040]/20 bg-[#FDECE7]/60 px-4 py-3 text-sm text-[#1C2434]">
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#E85040]" />
           <span>{successMsg}</span>
         </div>
       )}
 
       {/* Ready to Donate from Risk Radar */}
       {queuedDonations.length > 0 && (
-        <section className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-5">
+        <section className="rounded-2xl border border-[#E85040]/20 bg-[#FDECE7]/60/60 p-5">
           <div className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-emerald-700" />
+            <Sparkles className="h-4 w-4 text-[#E85040]" />
             <h3 className="text-sm font-bold text-slate-900">
               Ready to Donate from Risk Radar ({queuedDonations.length})
             </h3>
@@ -502,7 +502,7 @@ export function ShopDonationsPanel({
               return (
                 <div
                   key={act.id}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-white p-3.5 text-xs"
+                  className="flex items-center justify-between gap-3 rounded-xl border border-[#E85040]/20 bg-white p-3.5 text-xs"
                 >
                   <div>
                     <p className="font-semibold text-slate-900">
@@ -518,7 +518,7 @@ export function ShopDonationsPanel({
                       type="button"
                       disabled={busyId === act.id}
                       onClick={() => void handleQuickPublishQueued(batch, prod, act)}
-                      className="rounded-lg bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                      className="rounded-lg bg-[#E85040] px-3 py-1.5 font-semibold text-white hover:bg-[#C63D30] disabled:opacity-50"
                     >
                       {busyId === act.id
                         ? 'Saving...'
@@ -547,7 +547,7 @@ export function ShopDonationsPanel({
       {showOfferForm && activeBatch && activeProduct && (
         <form
           onSubmit={handlePublishOffer}
-          className="rounded-2xl border border-emerald-300 bg-white p-5 shadow-xs"
+          className="rounded-2xl border border-[#E85040]/30 bg-white p-5 shadow-xs"
         >
           <div className="flex items-center justify-between">
             <h3 className="text-base font-bold text-slate-900">Post Surplus Donation Offer</h3>
@@ -634,7 +634,7 @@ export function ShopDonationsPanel({
             <button
               type="submit"
               disabled={submitting}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#E85040] px-4 py-2 text-sm font-semibold text-white hover:bg-[#C63D30] disabled:opacity-60"
             >
               {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
               Post Donation Offer
@@ -653,7 +653,7 @@ export function ShopDonationsPanel({
       {/* Incoming Food Bank Requests & Pickups */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
         <div className="flex items-center gap-2">
-          <HeartHandshake className="h-5 w-5 text-emerald-700" />
+          <HeartHandshake className="h-5 w-5 text-[#E85040]" />
           <h3 className="text-base font-bold text-slate-900">
             Incoming Food Bank Requests &amp; Pickups ({claims.length})
           </h3>
@@ -738,7 +738,7 @@ export function ShopDonationsPanel({
                           type="button"
                           disabled={busyId === claim.id}
                           onClick={() => void handleApproveClaim(claim)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-2 font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#E85040] px-3 py-2 font-semibold text-white hover:bg-[#C63D30] disabled:opacity-50"
                         >
                           <Check className="h-3.5 w-3.5" />
                           Approve &amp; Reserve
@@ -778,7 +778,7 @@ export function ShopDonationsPanel({
                           type="button"
                           disabled={busyId === claim.id}
                           onClick={() => void handleConfirmCollection(claim)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-2 font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#E85040] px-3 py-2 font-semibold text-white hover:bg-[#C63D30] disabled:opacity-50"
                         >
                           <Check className="h-3.5 w-3.5" />
                           Confirm Food Bank Pickup
@@ -813,7 +813,7 @@ export function ShopDonationsPanel({
             <button
               type="button"
               onClick={() => setShowClosedOffers((prev) => !prev)}
-              className="text-xs font-semibold text-emerald-700 hover:underline"
+              className="text-xs font-semibold text-[#E85040] hover:underline"
             >
               {showClosedOffers
                 ? 'Hide Closed / Past History'
@@ -852,7 +852,7 @@ export function ShopDonationsPanel({
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {offer.status === 'open' && remainingOpen > 0 && !isExpiredBatch && (
-                        <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                        <span className="rounded-full bg-[#FDECE7] px-2.5 py-0.5 text-[11px] font-bold text-[#C63D30]">
                           {remainingOpen} {prod?.unit} remaining open
                         </span>
                       )}
@@ -909,7 +909,7 @@ export function ShopDonationsPanel({
                         type="button"
                         disabled={busyId === offer.id}
                         onClick={() => void handleSaveOfferQty(offer, batch)}
-                        className="rounded-lg bg-emerald-600 px-2.5 py-1 font-semibold text-white hover:bg-emerald-700"
+                        className="rounded-lg bg-[#E85040] px-2.5 py-1 font-semibold text-white hover:bg-[#C63D30]"
                       >
                         Save Qty
                       </button>
@@ -953,7 +953,7 @@ export function ShopDonationsPanel({
                             type="button"
                             disabled={busyId === offer.id}
                             onClick={() => void handleOfferStatusChange(offer.id, 'open')}
-                            className="rounded-lg border border-emerald-600 bg-white px-2.5 py-1 font-semibold text-emerald-700 hover:bg-emerald-50"
+                            className="rounded-lg border border-[#E85040] bg-white px-2.5 py-1 font-semibold text-[#E85040] hover:bg-[#FDECE7]/60"
                           >
                             Reopen Remaining ({remainingOpen} {prod?.unit})
                           </button>

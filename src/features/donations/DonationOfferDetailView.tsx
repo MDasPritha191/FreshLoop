@@ -12,7 +12,13 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { EmptyState } from '../../components/ui/EmptyState'
+import { ProductGridSkeleton } from '../../components/ui/LoadingSkeleton'
+import { ProductVisual } from '../../components/ui/ProductVisual'
+import { StatusBadge } from '../../components/ui/StatusBadge'
 import { useAuth } from '../../context/useAuth'
+import { useCart } from '../../context/useCart'
+import { useToast } from '../../context/useToast'
 import { supabase } from '../../lib/supabase'
 import type {
   Category,
@@ -22,7 +28,13 @@ import type {
   Product,
   Shop,
 } from '../../types/database'
-import { formatBdt, formatProductSpec, getDaysUntilExpiry } from '../halkhata/halkhataUtils'
+import { formatProductSpec, getDaysUntilExpiry } from '../halkhata/halkhataUtils'
+import { unwrapOne } from '../marketplace/marketplaceData'
+import {
+  classifyProductMeasurement,
+  formatMeasurementFromUnits,
+  roundTo3,
+} from '../marketplace/weightPricingUtils'
 
 interface OfferDetailData {
   offer: DonationOffer
@@ -33,23 +45,21 @@ interface OfferDetailData {
   fetchedAtMs: number
 }
 
-function unwrapOne<T>(val: T | T[] | null): T | null {
-  if (!val) return null
-  return Array.isArray(val) ? (val[0] ?? null) : val
-}
-
 /**
- * Dedicated product-style page for inspecting a single surplus donation offer
- * and submitting a donation pickup request.
+ * Simplified 4-step Donation Claim detail page (Section 16.5):
+ * Open -> Select weight/volume/quantity -> Review (clearly FREE / No payment required) -> Confirm Claim.
  */
 export function DonationOfferDetailView() {
   const { offerId } = useParams<{ offerId: string }>()
   const { foodBank } = useAuth()
+  const { upsertDonationItem, openCart } = useCart()
+  const { showToast } = useToast()
 
   const [detail, setDetail] = useState<OfferDetailData | null>(null)
   const [loadedOfferId, setLoadedOfferId] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [quantity, setQuantity] = useState('1')
+  const [selectedUnitInput, setSelectedUnitInput] = useState('')
+  const [displayUnit, setDisplayUnit] = useState('')
   const [pickupNote, setPickupNote] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
@@ -81,7 +91,7 @@ export function DonationOfferDetailView() {
     }
 
     if (!data) {
-      setLoadError('Donation offer not found or no longer accessible.')
+      setLoadError('Donation offer not found or unavailable.')
       setDetail(null)
       setLoadedOfferId(id)
       return
@@ -106,6 +116,13 @@ export function DonationOfferDetailView() {
       Math.max(Number(data.offered_quantity) - Number(data.claimed_quantity), 0),
     )
 
+    const mProfile = classifyProductMeasurement(rawProduct)
+    setDisplayUnit(rawProduct.unit)
+    setSelectedUnitInput(remaining > 0 ? String(remaining) : '0')
+    if (mProfile.kind === 'weight' && mProfile.basePerUnit && rawProduct.unit === 'kg') {
+      setDisplayUnit('kg')
+    }
+
     setDetail({
       offer: data,
       product: rawProduct,
@@ -114,7 +131,6 @@ export function DonationOfferDetailView() {
       shop,
       fetchedAtMs: Date.now(),
     })
-    setQuantity(remaining > 0 ? String(remaining) : '0')
     setLoadError(null)
     setLoadedOfferId(id)
   }, [])
@@ -123,8 +139,7 @@ export function DonationOfferDetailView() {
     if (!offerId) return
     let active = true
     void Promise.resolve().then(async () => {
-      if (!active) return
-      await loadOffer(offerId)
+      if (active) await loadOffer(offerId)
     })
     return () => {
       active = false
@@ -133,49 +148,31 @@ export function DonationOfferDetailView() {
 
   if (!foodBank || foodBank.verification_status !== 'verified') {
     return (
-      <div className="mx-auto max-w-xl rounded-2xl border border-amber-200 bg-white p-6 shadow-xs">
-        <div className="flex items-center gap-2 text-amber-800">
-          <ShieldAlert className="h-5 w-5" />
-          <h1 className="text-lg font-bold text-slate-900">Verified Food Bank Required</h1>
-        </div>
-        <p className="mt-2 text-sm text-slate-600">
-          Only admin-verified food bank organizations can view and request surplus donation offers.
-        </p>
-        <Link
-          to="/redistribution"
-          className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-700 hover:text-emerald-800"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Back to Redistribution Portal
-        </Link>
-      </div>
+      <EmptyState
+        icon={ShieldAlert}
+        title="Verified Organization Required"
+        description="Only admin-verified organizations can inspect and claim surplus donations."
+        actionLabel="Back to Donations"
+        actionTo="/redistribution"
+      />
     )
   }
 
   const loading = Boolean(offerId && loadedOfferId !== offerId)
 
   if (loading) {
-    return (
-      <div className="flex min-h-[35vh] items-center justify-center text-sm text-slate-600">
-        <Loader2 className="mr-2 h-5 w-5 animate-spin text-emerald-600" />
-        Loading surplus offer details...
-      </div>
-    )
+    return <ProductGridSkeleton count={2} />
   }
 
   if (loadError || !detail) {
     return (
-      <div className="mx-auto max-w-xl rounded-2xl border border-rose-200 bg-white p-6 shadow-xs">
-        <p className="font-bold text-slate-900">Unable to load surplus offer</p>
-        <p className="mt-1 text-sm text-rose-700">{loadError ?? 'Offer unavailable.'}</p>
-        <Link
-          to="/redistribution"
-          className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-700 hover:text-emerald-800"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Back to Available Surplus
-        </Link>
-      </div>
+      <EmptyState
+        icon={ShieldAlert}
+        title="Unable to load donation"
+        description={loadError ?? 'Donation offer unavailable.'}
+        actionLabel="Back to Donations"
+        actionTo="/redistribution"
+      />
     )
   }
 
@@ -194,14 +191,48 @@ export function DonationOfferDetailView() {
     !deadlinePassed &&
     maxClaimable > 0
 
-  const handleSubmitRequest = async (e: FormEvent) => {
+  const mProfile = classifyProductMeasurement(product)
+
+  const getStoredQtyUnits = (): number => {
+    const raw = Number(selectedUnitInput)
+    if (!Number.isFinite(raw) || raw <= 0) return 0
+    if (mProfile.kind === 'weight' && mProfile.basePerUnit) {
+      const g = displayUnit === 'kg' ? raw * 1000 : raw
+      return roundTo3(g / mProfile.basePerUnit)
+    }
+    if (mProfile.kind === 'volume' && mProfile.basePerUnit) {
+      const ml = displayUnit === 'L' ? raw * 1000 : raw
+      return roundTo3(ml / mProfile.basePerUnit)
+    }
+    return roundTo3(raw)
+  }
+
+  const requestedStoredUnits = getStoredQtyUnits()
+
+  const handleUnitChange = (nextUnit: string) => {
+    const raw = Number(selectedUnitInput)
+    if (Number.isFinite(raw) && raw > 0) {
+      if ((displayUnit === 'g' && nextUnit === 'kg') || (displayUnit === 'ml' && nextUnit === 'L')) {
+        setSelectedUnitInput(String(roundTo3(raw / 1000)))
+      } else if (
+        (displayUnit === 'kg' && nextUnit === 'g') ||
+        (displayUnit === 'L' && nextUnit === 'ml')
+      ) {
+        setSelectedUnitInput(String(Math.round(raw * 1000)))
+      }
+    }
+    setDisplayUnit(nextUnit)
+  }
+
+  const handleSubmitClaim = async (e: FormEvent) => {
     e.preventDefault()
     if (!supabase || !isClaimable) return
 
     setSubmitError(null)
-    const qtyNum = Number(quantity)
-    if (!Number.isFinite(qtyNum) || qtyNum <= 0 || qtyNum > maxClaimable) {
-      setSubmitError(`Quantity must be greater than 0 and at most ${maxClaimable} ${product.unit}.`)
+    if (requestedStoredUnits <= 0 || requestedStoredUnits > maxClaimable) {
+      setSubmitError(
+        `Please enter a valid quantity up to ${formatMeasurementFromUnits(maxClaimable, product)}.`,
+      )
       return
     }
 
@@ -209,7 +240,7 @@ export function DonationOfferDetailView() {
     try {
       const { data, error } = await supabase.rpc('request_donation_claim', {
         p_offer_id: offer.id,
-        p_quantity: qtyNum,
+        p_quantity: requestedStoredUnits,
         p_pickup_window_note: pickupNote.trim() || null,
       })
 
@@ -219,6 +250,11 @@ export function DonationOfferDetailView() {
       }
 
       setCreatedClaim(data as DonationClaim)
+      showToast({
+        title: 'Donation claim submitted',
+        description: `Claim ${(data as DonationClaim).claim_code} submitted at ৳0.`,
+        variant: 'coral',
+      })
       await loadOffer(offer.id)
     } finally {
       setSubmitting(false)
@@ -229,220 +265,280 @@ export function DonationOfferDetailView() {
     <div className="space-y-6">
       <Link
         to="/redistribution"
-        className="inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-700 hover:text-emerald-800"
+        className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#687181] hover:text-[#1C2434]"
       >
         <ArrowLeft className="h-4 w-4" />
-        Back to Available Surplus
+        Back to Available Donations
       </Link>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        {/* Left 2 Columns: Product & Shop Details */}
-        <div className="space-y-5 lg:col-span-2">
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
-                {category?.name ?? 'Grocery'}
-              </span>
-              <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">
-                {maxClaimable} {product.unit} open for donation
-              </span>
-              <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-600">
-                Batch {batch.batch_code}
+      <div className="grid gap-6 lg:grid-cols-12">
+        {/* Left: Product Visual & Store Info */}
+        <div className="space-y-5 lg:col-span-7">
+          <div className="overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white">
+            <div className="relative">
+              <ProductVisual
+                productName={product.name}
+                categoryName={category?.name}
+                size="lg"
+                className="aspect-[16/9] w-full"
+              />
+              <span className="absolute top-3.5 left-3.5 rounded-lg border border-[#E85040]/25 bg-[#FDECE7] px-3 py-1 text-xs font-bold text-[#C63D30]">
+                FREE · No Payment Required
               </span>
             </div>
 
-            <h1 className="mt-4 text-2xl font-bold text-slate-900 sm:text-3xl">{product.name}</h1>
-            <p className="mt-1 text-sm font-semibold text-emerald-700">
-              {formatProductSpec(product)}
-            </p>
+            <div className="p-6 space-y-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusBadge label={category?.name ?? 'Grocery'} tone="neutral" />
+                <StatusBadge
+                  icon={Clock}
+                  label={
+                    isExpired
+                      ? 'Expired — locked'
+                      : daysLeft === 0
+                        ? 'Expires today'
+                        : `Expires in ${daysLeft} day(s)`
+                  }
+                  tone={isExpired ? 'danger' : daysLeft <= 2 ? 'warning' : 'peach'}
+                />
+              </div>
 
-            <div className="mt-5 grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs sm:grid-cols-3">
               <div>
-                <span className="text-slate-500">Available for Donation</span>
-                <p className="mt-0.5 text-base font-bold text-slate-900">
-                  {maxClaimable} {product.unit}
-                </p>
-                <p className="text-[11px] text-slate-500">
-                  of {Number(offer.offered_quantity)} {product.unit} offered
+                <h1 className="text-2xl font-bold text-[#1C2434] sm:text-3xl">{product.name}</h1>
+                <p className="mt-1 text-sm font-medium text-[#687181]">
+                  {formatProductSpec(product)} · Batch {batch.batch_code}
                 </p>
               </div>
-              <div>
-                <span className="text-slate-500">Est. Retail Value</span>
-                <p className="mt-0.5 text-base font-bold text-slate-900">
-                  {formatBdt(Number(offer.estimated_retail_value))}
-                </p>
-                <p className="text-[11px] text-slate-500">Free for verified food banks</p>
-              </div>
-              <div>
-                <span className="text-slate-500">Expiry Reminder</span>
-                <p className="mt-0.5 text-base font-bold text-slate-900">{batch.expiry_date}</p>
-                <p className="text-[11px] text-amber-700">
-                  {isExpired
-                    ? 'Expired — locked'
-                    : daysLeft === 0
-                      ? 'Best before today'
-                      : `${daysLeft} day(s) remaining`}
-                </p>
-              </div>
-            </div>
 
-            {batchAvailable < offerRemaining && (
-              <div className="mt-4 flex items-start gap-2 rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs text-sky-900">
-                <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-700" />
-                <span>
-                  This shop shares stock from batch <strong>{batch.batch_code}</strong> across
-                  marketplace/store sales. <strong>{batchAvailable} {product.unit}</strong>{' '}
-                  currently remain unreserved in the shop&apos;s storage.
-                </span>
+              <div className="grid gap-3 rounded-xl border border-[#E5E7EB] bg-[#F8F9FC] p-4 text-xs sm:grid-cols-2">
+                <div>
+                  <span className="text-[#687181]">Available for Donation</span>
+                  <p className="mt-0.5 text-lg font-bold text-[#1C2434] tabular-nums">
+                    {formatMeasurementFromUnits(maxClaimable, product)}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-[#687181]">Payment Required</span>
+                  <p className="mt-0.5 text-lg font-bold text-[#C63D30]">FREE (৳0)</p>
+                </div>
               </div>
-            )}
 
-            <div className="mt-5 space-y-2 border-t border-slate-100 pt-5 text-sm text-slate-700">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
-                  Donor Shop &amp; Collection Details
-                </h2>
-                <Link
-                  to={`/reviews?type=shop&shopId=${shop.id}`}
-                  className="text-xs font-semibold text-emerald-700 hover:underline"
-                >
-                  View / Rate Shop
-                </Link>
-              </div>
-              <p className="flex items-start gap-2">
-                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
-                <span>
-                  <strong>{shop.name}</strong> — {shop.address}, {shop.area}
-                </span>
-              </p>
-              <p className="flex items-center gap-2">
-                <Phone className="h-4 w-4 shrink-0 text-emerald-700" />
-                <span>{shop.phone}</span>
-              </p>
-              <p className="flex items-center gap-2">
-                <Clock className="h-4 w-4 shrink-0 text-amber-600" />
-                <span>
-                  Collect by:{' '}
-                  <strong>
-                    {new Date(offer.collection_deadline).toLocaleString('en-BD', {
-                      dateStyle: 'medium',
-                      timeStyle: 'short',
-                    })}
-                  </strong>
-                </span>
-              </p>
-              {offer.pickup_instructions && (
-                <p className="flex items-start gap-2 text-xs text-slate-600">
-                  <Package className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
-                  <span>Instructions: {offer.pickup_instructions}</span>
-                </p>
+              {batchAvailable < offerRemaining && (
+                <div className="flex items-start gap-2 rounded-xl border border-[#E5E7EB] bg-[#F8F9FC] p-3 text-xs text-[#687181]">
+                  <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#E85040]" />
+                  <span>
+                    Shared store inventory: <strong>{formatMeasurementFromUnits(batchAvailable, product)}</strong>{' '}
+                    remain unreserved in store.
+                  </span>
+                </div>
               )}
+
+              <div className="space-y-2 border-t border-[#E5E7EB] pt-4 text-sm text-[#687181]">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-bold tracking-wide text-[#1C2434] uppercase">
+                    Donor Store &amp; Pickup
+                  </p>
+                  <Link
+                    to={`/stores/${shop.id}?tab=reviews`}
+                    className="text-xs font-semibold text-[#E85040] hover:underline"
+                  >
+                    Rate Donor Store →
+                  </Link>
+                </div>
+                <p className="flex items-start gap-2">
+                  <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#E85040]" />
+                  <span>
+                    <strong className="text-[#1C2434]">{shop.name}</strong> — {shop.address},{' '}
+                    {shop.area}
+                  </span>
+                </p>
+                <p className="flex items-center gap-2">
+                  <Phone className="h-4 w-4 shrink-0 text-[#E85040]" />
+                  <span>{shop.phone}</span>
+                </p>
+                <p className="flex items-center gap-2">
+                  <Clock className="h-4 w-4 shrink-0 text-[#F59E0B]" />
+                  <span>
+                    Collect by{' '}
+                    <strong className="text-[#1C2434]">
+                      {new Date(offer.collection_deadline).toLocaleString('en-BD', {
+                        dateStyle: 'medium',
+                        timeStyle: 'short',
+                      })}
+                    </strong>
+                  </span>
+                </p>
+                {offer.pickup_instructions && (
+                  <p className="flex items-start gap-2 text-xs">
+                    <Package className="mt-0.5 h-4 w-4 shrink-0 text-[#687181]" />
+                    <span>Instructions: {offer.pickup_instructions}</span>
+                  </p>
+                )}
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Right Column: Dedicated Donation Request Form */}
-        <div className="lg:col-span-1">
-          <div className="rounded-2xl border border-emerald-200 bg-white p-6 shadow-xs">
-            <div className="flex items-center gap-2">
-              <HeartHandshake className="h-5 w-5 text-emerald-700" />
-              <h2 className="text-lg font-bold text-slate-900">Request Donation</h2>
+        {/* Right: 4-Step Claim Box */}
+        <div className="lg:col-span-5">
+          <div className="rounded-2xl border border-[#E5E7EB] bg-white p-6 shadow-xs lg:sticky lg:top-20">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <HeartHandshake className="h-5 w-5 text-[#E85040]" />
+                <h2 className="text-lg font-bold text-[#1C2434]">Claim Donation</h2>
+              </div>
+              <StatusBadge label="FREE · ৳0" tone="peach" />
             </div>
 
             {createdClaim ? (
               <div className="mt-4 space-y-4">
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
-                  <div className="flex items-center gap-2 font-bold">
-                    <CheckCircle2 className="h-4 w-4 text-emerald-700" />
-                    Request Submitted!
+                <div className="rounded-xl border border-[#E85040]/20 bg-[#FDECE7] p-4 text-sm text-[#1C2434]">
+                  <div className="flex items-center gap-2 font-bold text-[#C63D30]">
+                    <CheckCircle2 className="h-4 w-4" />
+                    Claim Confirmed!
                   </div>
                   <p className="mt-1.5 text-xs">
-                    Claim Code: <strong className="font-mono">{createdClaim.claim_code}</strong>
-                  </p>
-                  <p className="mt-1 text-xs">
-                    Requested <strong>{Number(createdClaim.quantity)} {product.unit}</strong> of{' '}
-                    {product.name}. Waiting for shopkeeper approval before stock is reserved.
+                    Claim Code: <strong className="font-mono">{createdClaim.claim_code}</strong> ·{' '}
+                    <strong>{formatMeasurementFromUnits(Number(createdClaim.quantity), product)}</strong> ·
+                    Payment: <strong>FREE (৳0)</strong>
                   </p>
                 </div>
 
                 <div className="flex flex-col gap-2">
                   <Link
-                    to="/redistribution?tab=claims"
-                    className="rounded-xl bg-emerald-600 px-4 py-2.5 text-center text-sm font-semibold text-white hover:bg-emerald-700"
+                    to="/orders"
+                    className="rounded-[10px] bg-[#E85040] px-4 py-2.5 text-center text-sm font-semibold text-white hover:bg-[#C63D30]"
                   >
-                    View My Pickup Requests
+                    View My Orders &amp; Claims
                   </Link>
                   <Link
                     to="/redistribution"
-                    className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-center text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                    className="rounded-[10px] border border-[#E5E7EB] bg-white px-4 py-2.5 text-center text-sm font-semibold text-[#1C2434] hover:bg-[#F8F9FC]"
                   >
-                    Browse More Surplus
+                    Browse More Donations
                   </Link>
                 </div>
               </div>
             ) : !isClaimable ? (
               <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
-                This surplus offer is no longer open for new requests (either fully claimed,
-                expired, closed, or past its collection deadline).
+                This donation offer is no longer open for new claims.
               </div>
             ) : (
-              <form onSubmit={handleSubmitRequest} className="mt-4 space-y-4">
-                <p className="text-xs text-slate-600">
-                  Requesting as <strong>{foodBank.organization_name}</strong>. You can request all{' '}
-                  {maxClaimable} {product.unit} or just the portion you need—any unclaimed units
-                  stay open for other food banks.
-                </p>
-
+              <form onSubmit={handleSubmitClaim} className="mt-4 space-y-4">
                 {submitError && (
-                  <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-800">
+                  <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-[#B91C1C]">
                     {submitError}
                   </div>
                 )}
 
                 <div>
-                  <label htmlFor="reqQty" className="block text-xs font-medium text-slate-700">
-                    Quantity Needed ({product.unit}, max {maxClaimable})
+                  <label className="block text-xs font-medium text-[#1C2434]">
+                    Select quantity needed (Max {formatMeasurementFromUnits(maxClaimable, product)})
                   </label>
-                  <div className="mt-1 flex overflow-hidden rounded-xl border border-slate-300 focus-within:border-emerald-600">
+                  <div className="mt-1.5 flex min-h-[44px] overflow-hidden rounded-[10px] border border-[#E5E7EB] bg-white focus-within:border-[#E85040]">
                     <input
-                      id="reqQty"
                       type="number"
                       required
-                      min="0.001"
-                      max={maxClaimable}
-                      step="0.001"
-                      value={quantity}
-                      onChange={(e) => setQuantity(e.target.value)}
-                      className="w-full px-3 py-2.5 text-sm focus:outline-none"
+                      step="any"
+                      min="0"
+                      value={selectedUnitInput}
+                      onChange={(e) => setSelectedUnitInput(e.target.value)}
+                      className="w-full px-3.5 py-2.5 text-sm font-medium text-[#1C2434] tabular-nums focus:outline-none"
                     />
-                    <span className="flex items-center border-l border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700">
-                      {product.unit}
-                    </span>
+                    {mProfile.displayUnits.length > 1 ? (
+                      <select
+                        value={displayUnit}
+                        onChange={(e) => handleUnitChange(e.target.value)}
+                        aria-label="Measurement unit"
+                        className="border-l border-[#E5E7EB] bg-[#F8F9FC] px-3 text-xs font-semibold text-[#1C2434]"
+                      >
+                        {mProfile.displayUnits.map((u) => (
+                          <option key={u} value={u}>
+                            {u}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <span className="flex items-center border-l border-[#E5E7EB] bg-[#F8F9FC] px-3 text-xs font-semibold text-[#687181]">
+                        {product.unit}
+                      </span>
+                    )}
                   </div>
                 </div>
 
                 <div>
-                  <label htmlFor="reqNote" className="block text-xs font-medium text-slate-700">
-                    Pickup Window / Volunteer Note (Optional)
+                  <label className="block text-xs font-medium text-[#1C2434]">
+                    Pickup Window Note (Optional)
                   </label>
                   <textarea
-                    id="reqNote"
-                    rows={3}
+                    rows={2}
                     value={pickupNote}
                     onChange={(e) => setPickupNote(e.target.value)}
-                    placeholder="e.g., Volunteer van can arrive at 5:30 PM today"
-                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
+                    placeholder="e.g., Volunteer van arriving around 5:30 PM"
+                    className="mt-1 w-full rounded-[10px] border border-[#E5E7EB] px-3 py-2 text-sm focus:border-[#E85040] focus:outline-none"
                   />
                 </div>
 
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
-                >
-                  {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-                  Submit Donation Request
-                </button>
+                <div className="rounded-xl border border-[#E5E7EB] bg-[#F8F9FC] p-3.5 text-xs space-y-1">
+                  <div className="flex justify-between">
+                    <span className="text-[#687181]">Selected quantity</span>
+                    <strong className="text-[#1C2434]">
+                      {requestedStoredUnits > 0
+                        ? formatMeasurementFromUnits(requestedStoredUnits, product)
+                        : '—'}
+                    </strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-[#687181]">Payment required</span>
+                    <strong className="text-[#C63D30]">No payment required (৳0)</strong>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="submit"
+                    disabled={submitting || requestedStoredUnits <= 0}
+                    className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-[10px] bg-[#E85040] px-4 text-sm font-semibold text-white hover:bg-[#C63D30] disabled:opacity-50"
+                  >
+                    {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
+                    Confirm Claim
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submitting || requestedStoredUnits <= 0 || requestedStoredUnits > maxClaimable}
+                    onClick={() => {
+                      upsertDonationItem({
+                        offerId: offer.id,
+                        shopId: shop.id,
+                        shopName: shop.name,
+                        shopArea: shop.area,
+                        productName: product.name,
+                        productSpec: formatProductSpec(product),
+                        categoryName: category?.name,
+                        unit: product.unit,
+                        packageSize: Number(product.package_size ?? 1),
+                        packageUnit: product.package_unit,
+                        quantityUnits: requestedStoredUnits,
+                        grams:
+                          mProfile.kind === 'weight' && mProfile.basePerUnit
+                            ? Math.round(requestedStoredUnits * mProfile.basePerUnit)
+                            : null,
+                        maxAvailableUnits: maxClaimable,
+                        collectionDeadline: offer.collection_deadline,
+                        pickupNote: pickupNote.trim(),
+                      })
+                      showToast({
+                        title: 'Added to claim cart',
+                        description: `${product.name} · FREE (৳0)`,
+                        variant: 'coral',
+                      })
+                      openCart()
+                    }}
+                    className="min-h-[44px] rounded-[10px] border border-[#E85040]/30 bg-[#FDECE7] px-3.5 text-xs font-semibold text-[#C63D30]"
+                  >
+                    Add to Cart
+                  </button>
+                </div>
               </form>
             )}
           </div>

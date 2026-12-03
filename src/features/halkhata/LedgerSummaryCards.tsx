@@ -65,7 +65,7 @@ export function LedgerSummaryCards({
       value: formatBdt(todaysRevenue),
       sub: 'Click for payment & item breakdown',
       icon: Banknote,
-      accent: 'bg-emerald-50 text-emerald-700',
+      accent: 'bg-[#FDECE7]/60 text-[#E85040]',
     },
     {
       key: 'today_entries',
@@ -110,8 +110,8 @@ export function LedgerSummaryCards({
             type="button"
             onClick={() => onToggleDetail(card.key)}
             aria-expanded={isOpen}
-            className={`rounded-2xl border bg-white p-4 text-left shadow-xs transition-all hover:border-emerald-300 ${
-              isOpen ? 'border-emerald-600 ring-2 ring-emerald-600/20' : 'border-slate-200'
+            className={`rounded-2xl border bg-white p-4 text-left shadow-xs transition-all hover:border-[#E85040]/30 ${
+              isOpen ? 'border-[#E85040] ring-2 ring-[#E85040]/20' : 'border-slate-200'
             }`}
           >
             <div className="flex items-center justify-between">
@@ -123,7 +123,7 @@ export function LedgerSummaryCards({
             <div className="mt-2 flex items-baseline justify-between gap-2">
               <p className="text-2xl font-bold text-slate-900">{card.value}</p>
               {isOpen ? (
-                <ChevronUp className="h-4 w-4 text-emerald-700" />
+                <ChevronUp className="h-4 w-4 text-[#E85040]" />
               ) : (
                 <ChevronDown className="h-4 w-4 text-slate-400" />
               )}

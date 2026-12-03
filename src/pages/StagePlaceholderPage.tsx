@@ -34,7 +34,7 @@ export function StagePlaceholderPage({
         <ul className="mt-2.5 space-y-2 text-sm text-slate-700">
           {plannedItems.map((item) => (
             <li key={item} className="flex items-start gap-2">
-              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-600" />
+              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#E85040]" />
               <span>{item}</span>
             </li>
           ))}
@@ -43,7 +43,7 @@ export function StagePlaceholderPage({
 
       <Link
         to="/"
-        className="mt-6 inline-flex items-center gap-2 text-sm font-semibold text-emerald-700 hover:text-emerald-800"
+        className="mt-6 inline-flex items-center gap-2 text-sm font-semibold text-[#E85040] hover:text-[#C63D30]"
       >
         <ArrowLeft className="h-4 w-4" />
         Back to Overview

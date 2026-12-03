@@ -59,7 +59,7 @@ export function ThresholdSettingsCard({ shop, onSaved }: ThresholdSettingsCardPr
       <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
-            <Clock className="h-4 w-4 text-emerald-700" />
+            <Clock className="h-4 w-4 text-[#E85040]" />
             <h3 className="text-sm font-bold text-slate-900">Configurable Alert Thresholds</h3>
           </div>
           <p className="max-w-xl text-xs text-slate-500">
@@ -103,7 +103,7 @@ export function ThresholdSettingsCard({ shop, onSaved }: ThresholdSettingsCardPr
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#E85040] px-4 py-2 text-xs font-semibold text-white hover:bg-[#C63D30] disabled:opacity-60"
           >
             {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
             Save Thresholds
@@ -113,7 +113,7 @@ export function ThresholdSettingsCard({ shop, onSaved }: ThresholdSettingsCardPr
 
       {saveError && <p className="mt-2.5 text-xs text-rose-700">{saveError}</p>}
       {saveMessage && (
-        <p className="mt-2.5 flex items-center gap-1.5 text-xs text-emerald-700">
+        <p className="mt-2.5 flex items-center gap-1.5 text-xs text-[#E85040]">
           <CheckCircle2 className="h-3.5 w-3.5" />
           {saveMessage}
         </p>

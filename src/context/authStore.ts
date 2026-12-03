@@ -13,6 +13,10 @@ export interface SignUpInput {
   fullName: string
   phone?: string
   area?: string
+  address?: string
+  storeName?: string
+  organizationName?: string
+  registrationNumber?: string
   role: PublicSignupRole
 }
 

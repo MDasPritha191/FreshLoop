@@ -208,6 +208,50 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return { error: error.message, needsEmailConfirmation: false }
     }
 
+    const signedUpUserId = data.session?.user?.id ?? null
+
+    if (signedUpUserId) {
+      if (input.role === 'shopkeeper' && input.storeName?.trim()) {
+        await client.from('shops').insert({
+          name: input.storeName.trim(),
+          area: input.area?.trim() || 'Dhaka',
+          address: input.address?.trim() || input.area?.trim() || 'Address pending',
+          phone: input.phone?.trim() || '01000000000',
+          critical_threshold_days: 2,
+          warning_threshold_days: 5,
+          created_by: signedUpUserId,
+        })
+      } else if (input.role === 'food_bank' && input.organizationName?.trim()) {
+        await client.from('food_banks').insert({
+          user_id: signedUpUserId,
+          organization_name: input.organizationName.trim(),
+          registration_number: input.registrationNumber?.trim() || null,
+          contact_person: input.fullName.trim(),
+          phone: input.phone?.trim() || '01000000000',
+          area: input.area?.trim() || 'Dhaka',
+          address: input.address?.trim() || input.area?.trim() || 'Address pending',
+        })
+      }
+    } else if (input.role === 'shopkeeper' || input.role === 'food_bank') {
+      try {
+        window.localStorage.setItem(
+          `freshloop_pending_setup_${input.email.trim().toLowerCase()}`,
+          JSON.stringify({
+            role: input.role,
+            storeName: input.storeName?.trim() || '',
+            organizationName: input.organizationName?.trim() || '',
+            registrationNumber: input.registrationNumber?.trim() || '',
+            fullName: input.fullName.trim(),
+            phone: input.phone?.trim() || '',
+            area: input.area?.trim() || '',
+            address: input.address?.trim() || '',
+          }),
+        )
+      } catch {
+        // Ignore storage failure cleanly
+      }
+    }
+
     return {
       error: null,
       needsEmailConfirmation: !data.session,

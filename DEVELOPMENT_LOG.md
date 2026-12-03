@@ -15,8 +15,9 @@
   - Stage 6 — Module 4: Food Redistribution & Stock Refinements (Verified & Pushed at `dbc8143`)
   - Stage 7 — Module 5: Honest Impact Analytics, Mobile Polish & Vercel Deployment Readiness (Verified & Pushed at `257e04f`)
   - Stage 8 — Community Trust & Reviews, Dedicated Deal Detail Route & Dual Marketplace Sorting (Verified & Pushed at `5902083`)
-  - Stage 9 — UI/UX Redesign + Dual Weight (g) / Amount (৳) Customer Ordering & Editable Basket
-- **Project Status:** Deployed live on Vercel (`https://freshloop-bay.vercel.app`) with Stage 9 UI/UX redesign and flexible weight/amount basket enhancements built locally.
+  - Stage 9 — Minimal UI Redesign & Weight (g) / Budget (৳) Basket (Verified & Pushed at `5fa614a`)
+  - Stage 10 — Complete UI/UX Redesign & Role-Segmented Architecture (Warm Coral `#E85040` Identity, Pathao Food–Inspired Discovery, Seller Business Studio & Organization Portal)
+- **Project Status:** Stage 10 complete UI/UX restructuring implemented and verified cleanly (`npm run build` & `npm run lint` passing with 0 errors and 0 warnings).
 
 ---
 
@@ -46,6 +47,13 @@
 - Customers can add items either **By Weight (grams)** (auto-calculates BDT price) or **By Amount (৳)** (auto-calculates grams), view their added products/weights/prices/totals in an editable live basket, edit or remove items with automatic total updates, and reserve atomically.
 - Redesigned [Navbar.tsx](file:///e:/freshloop/src/components/layout/Navbar.tsx) (role-aware minimal links + live Basket pill), [HomePage.tsx](file:///e:/freshloop/src/pages/HomePage.tsx), [Layout.tsx](file:///e:/freshloop/src/components/layout/Layout.tsx), [CustomerMarketplace.tsx](file:///e:/freshloop/src/features/marketplace/CustomerMarketplace.tsx), [DiscountDealDetailView.tsx](file:///e:/freshloop/src/features/marketplace/DiscountDealDetailView.tsx), [HalKhataWorkspace.tsx](file:///e:/freshloop/src/features/halkhata/HalKhataWorkspace.tsx), and [AuthForm.tsx](file:///e:/freshloop/src/features/auth/AuthForm.tsx) for cleaner visual hierarchy and reduced clutter.
 
+### Stage 10 — Complete UI/UX Redesign & Role-Segmented Interface Restructuring
+- Replaced all green styling across the app with FreshLoop's **Warm Coral (`#E85040`)**, **Deep Coral (`#C63D30`)**, **Soft Peach (`#FDECE7`)**, **Off White (`#F8F9FC`)**, and **Charcoal (`#1C2434`)** design system with `Plus Jakarta Sans` & `Inter` typography.
+- Added shared UI system ([EmptyState.tsx](file:///e:/freshloop/src/components/ui/EmptyState.tsx), [LoadingSkeleton.tsx](file:///e:/freshloop/src/components/ui/LoadingSkeleton.tsx), [ConfirmationDialog.tsx](file:///e:/freshloop/src/components/ui/ConfirmationDialog.tsx), [StatusBadge.tsx](file:///e:/freshloop/src/components/ui/StatusBadge.tsx), [ProductVisual.tsx](file:///e:/freshloop/src/components/ui/ProductVisual.tsx), [ToastContext.tsx](file:///e:/freshloop/src/context/ToastContext.tsx), [NotificationDrawer.tsx](file:///e:/freshloop/src/features/notifications/NotificationDrawer.tsx)).
+- Implemented separate role-based layouts ([CustomerHeader.tsx](file:///e:/freshloop/src/components/layout/CustomerHeader.tsx), [CustomerBottomNavigation.tsx](file:///e:/freshloop/src/components/layout/CustomerBottomNavigation.tsx), [OrganizationNavigation.tsx](file:///e:/freshloop/src/components/layout/OrganizationNavigation.tsx), [SellerSidebar.tsx](file:///e:/freshloop/src/components/layout/SellerSidebar.tsx), [Layout.tsx](file:///e:/freshloop/src/components/layout/Layout.tsx)).
+- Built image-first [ProductCard.tsx](file:///e:/freshloop/src/components/marketplace/ProductCard.tsx), [StoreCard.tsx](file:///e:/freshloop/src/components/marketplace/StoreCard.tsx), [MarketplaceFilters.tsx](file:///e:/freshloop/src/features/marketplace/MarketplaceFilters.tsx), [StoresPage.tsx](file:///e:/freshloop/src/pages/StoresPage.tsx), [StoreProfilePage.tsx](file:///e:/freshloop/src/pages/StoreProfilePage.tsx), [OrdersPage.tsx](file:///e:/freshloop/src/pages/OrdersPage.tsx), [CartDrawer.tsx](file:///e:/freshloop/src/features/marketplace/CartDrawer.tsx), and [MeasurementPurchaseSelector.tsx](file:///e:/freshloop/src/features/marketplace/MeasurementPurchaseSelector.tsx) supporting weight (`g`/`kg`), volume (`ml`/`L`), count, and monetary (`৳`) ordering.
+- Restructured Seller Studio ([SellerDashboardSection.tsx](file:///e:/freshloop/src/features/seller/SellerDashboardSection.tsx), [MyStockSection.tsx](file:///e:/freshloop/src/features/seller/MyStockSection.tsx), [CreateListingDialog.tsx](file:///e:/freshloop/src/features/seller/CreateListingDialog.tsx), [CreateDonationDialog.tsx](file:///e:/freshloop/src/features/seller/CreateDonationDialog.tsx), [ConvertListingToDonationDialog.tsx](file:///e:/freshloop/src/features/seller/ConvertListingToDonationDialog.tsx), [SellerSellingPostsSection.tsx](file:///e:/freshloop/src/features/seller/SellerSellingPostsSection.tsx), [SellerDonationsSection.tsx](file:///e:/freshloop/src/features/seller/SellerDonationsSection.tsx), [SellerExpirationSection.tsx](file:///e:/freshloop/src/features/seller/SellerExpirationSection.tsx), [SellerOrdersSection.tsx](file:///e:/freshloop/src/features/seller/SellerOrdersSection.tsx)) and 2-step registration ([AuthForm.tsx](file:///e:/freshloop/src/features/auth/AuthForm.tsx)).
+
 ---
 
 ## Known Errors & Resolutions
@@ -55,4 +63,5 @@
 ---
 
 ## Next Steps
-1. Test the Stage 9 UI redesign, Weight (g) vs. Amount (৳) inputs, and editable Basket locally or push to `origin/main` to auto-update `https://freshloop-bay.vercel.app`.
+1. Push `main` to GitHub (`origin/main`) to auto-deploy Stage 10 live on `https://freshloop-bay.vercel.app`.
+2. Verify all three roles (Customer, Seller, Organization) in desktop and mobile viewports.

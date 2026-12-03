@@ -58,7 +58,7 @@ function getDefaultPickupDeadlineLocal(expiryDateIso: string): string {
 }
 
 const LISTING_STATUS_STYLES: Record<DiscountListingStatus, string> = {
-  active: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  active: 'bg-[#FDECE7]/60 text-[#E85040] border-[#E85040]/20',
   paused: 'bg-amber-50 text-amber-800 border-amber-200',
   sold_out: 'bg-sky-50 text-sky-800 border-sky-200',
   expired: 'bg-rose-50 text-rose-800 border-rose-200',
@@ -438,7 +438,7 @@ export function ShopDealsPanel({
               ? 'Each batch can only have one active deal at a time — edit quantity below'
               : undefined
           }
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#E85040] px-4 py-2 text-xs font-semibold text-white hover:bg-[#C63D30] disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Plus className="h-4 w-4" />
           {eligibleBatches.length > 0 && publishableBatches.length === 0
@@ -454,17 +454,17 @@ export function ShopDealsPanel({
       )}
 
       {successMsg && (
-        <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
-          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+        <div className="flex items-start gap-2 rounded-xl border border-[#E85040]/20 bg-[#FDECE7]/60 px-4 py-3 text-sm text-[#1C2434]">
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#E85040]" />
           <span>{successMsg}</span>
         </div>
       )}
 
       {/* Ready to Publish from Risk Radar */}
       {queuedMarkdowns.length > 0 && (
-        <section className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-5">
+        <section className="rounded-2xl border border-[#E85040]/20 bg-[#FDECE7]/60/60 p-5">
           <div className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-emerald-700" />
+            <Sparkles className="h-4 w-4 text-[#E85040]" />
             <h3 className="text-sm font-bold text-slate-900">
               Ready to Publish from Risk Radar ({queuedMarkdowns.length})
             </h3>
@@ -477,7 +477,7 @@ export function ShopDealsPanel({
               return (
                 <div
                   key={act.id}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-white p-3.5 text-xs"
+                  className="flex items-center justify-between gap-3 rounded-xl border border-[#E85040]/20 bg-white p-3.5 text-xs"
                 >
                   <div>
                     <p className="font-semibold text-slate-900">
@@ -494,7 +494,7 @@ export function ShopDealsPanel({
                       type="button"
                       disabled={busyId === act.id}
                       onClick={() => void handleQuickPublishQueued(batch, prod, act)}
-                      className="rounded-lg bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                      className="rounded-lg bg-[#E85040] px-3 py-1.5 font-semibold text-white hover:bg-[#C63D30] disabled:opacity-50"
                     >
                       {busyId === act.id
                         ? 'Saving...'
@@ -523,7 +523,7 @@ export function ShopDealsPanel({
       {showPublishForm && activeBatch && activeProduct && (
         <form
           onSubmit={handlePublish}
-          className="rounded-2xl border border-emerald-300 bg-white p-5 shadow-xs"
+          className="rounded-2xl border border-[#E85040]/30 bg-white p-5 shadow-xs"
         >
           <div className="flex items-center justify-between">
             <h3 className="text-base font-bold text-slate-900">Publish Live Marketplace Deal</h3>
@@ -643,7 +643,7 @@ export function ShopDealsPanel({
             <button
               type="submit"
               disabled={submitting}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#E85040] px-4 py-2 text-sm font-semibold text-white hover:bg-[#C63D30] disabled:opacity-60"
             >
               {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
               Publish Live Deal
@@ -662,7 +662,7 @@ export function ShopDealsPanel({
       {/* Incoming Customer Reservations */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
         <div className="flex items-center gap-2">
-          <ShoppingBag className="h-5 w-5 text-emerald-700" />
+          <ShoppingBag className="h-5 w-5 text-[#E85040]" />
           <h3 className="text-base font-bold text-slate-900">
             Customer Reservations ({orders.length})
           </h3>
@@ -700,7 +700,7 @@ export function ShopDealsPanel({
                       <span
                         className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize ${
                           order.status === 'picked_up'
-                            ? 'bg-emerald-100 text-emerald-800'
+                            ? 'bg-[#FDECE7] text-[#C63D30]'
                             : order.status === 'reserved'
                               ? 'bg-amber-100 text-amber-900'
                               : 'bg-slate-200 text-slate-700'
@@ -731,7 +731,7 @@ export function ShopDealsPanel({
                         type="button"
                         disabled={busyId === order.id}
                         onClick={() => void handleConfirmPickup(order)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-2 font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#E85040] px-3 py-2 font-semibold text-white hover:bg-[#C63D30] disabled:opacity-50"
                       >
                         <Check className="h-3.5 w-3.5" />
                         Confirm Pickup
@@ -758,7 +758,7 @@ export function ShopDealsPanel({
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Tag className="h-5 w-5 text-emerald-700" />
+            <Tag className="h-5 w-5 text-[#E85040]" />
             <h3 className="text-base font-bold text-slate-900">
               Your Marketplace Listings ({visibleListings.length})
             </h3>
@@ -767,7 +767,7 @@ export function ShopDealsPanel({
             <button
               type="button"
               onClick={() => setShowPastListings((prev) => !prev)}
-              className="text-xs font-semibold text-emerald-700 hover:underline"
+              className="text-xs font-semibold text-[#E85040] hover:underline"
             >
               {showPastListings
                 ? 'Hide Closed / Past History'
@@ -805,7 +805,7 @@ export function ShopDealsPanel({
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {listing.status === 'active' && actualRemaining > 0 && (
-                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
+                        <span className="rounded-full bg-[#FDECE7] px-2 py-0.5 text-[11px] font-bold text-[#C63D30]">
                           {actualRemaining} {prod?.unit} left
                         </span>
                       )}
@@ -820,13 +820,13 @@ export function ShopDealsPanel({
                   </div>
 
                   <div className="mt-3 flex flex-wrap items-baseline gap-2">
-                    <span className="text-base font-bold text-emerald-700">
+                    <span className="text-base font-bold text-[#E85040]">
                       {formatBdt(Number(listing.discounted_unit_price))}
                     </span>
                     <span className="text-slate-400 line-through">
                       {formatBdt(Number(listing.original_unit_price))}
                     </span>
-                    <span className="rounded bg-emerald-100 px-1.5 py-0.5 font-semibold text-emerald-800">
+                    <span className="rounded bg-[#FDECE7] px-1.5 py-0.5 font-semibold text-[#C63D30]">
                       {Number(listing.discount_percent)}% OFF
                     </span>
                   </div>
@@ -870,7 +870,7 @@ export function ShopDealsPanel({
                           type="button"
                           disabled={busyId === listing.id}
                           onClick={() => void handleSaveListingQty(listing, batch)}
-                          className="rounded-lg bg-emerald-600 px-2.5 py-1 font-semibold text-white hover:bg-emerald-700"
+                          className="rounded-lg bg-[#E85040] px-2.5 py-1 font-semibold text-white hover:bg-[#C63D30]"
                         >
                           Save Qty
                         </button>
@@ -909,7 +909,7 @@ export function ShopDealsPanel({
                             type="button"
                             disabled={busyId === listing.id}
                             onClick={() => void handleListingStatus(listing.id, 'active')}
-                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-600 bg-white px-2.5 py-1 font-semibold text-emerald-700 hover:bg-emerald-50"
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#E85040] bg-white px-2.5 py-1 font-semibold text-[#E85040] hover:bg-[#FDECE7]/60"
                           >
                             <Play className="h-3 w-3" />
                             Resume

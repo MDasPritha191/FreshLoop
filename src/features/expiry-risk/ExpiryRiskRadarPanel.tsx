@@ -48,7 +48,7 @@ const LEVEL_STYLES: Record<PredictedRiskLevel, string> = {
   'Critical Risk': 'border-orange-300 bg-orange-50 text-orange-800',
   'High Risk': 'border-amber-300 bg-amber-50 text-amber-900',
   Watch: 'border-yellow-300 bg-yellow-50 text-yellow-900',
-  'Low Risk': 'border-emerald-200 bg-emerald-50 text-emerald-800',
+  'Low Risk': 'border-[#E85040]/20 bg-[#FDECE7]/60 text-[#C63D30]',
 }
 
 interface PendingActionDraft {
@@ -270,23 +270,23 @@ export function ExpiryRiskRadarPanel({
       )}
 
       {actionSuccess && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E85040]/20 bg-[#FDECE7]/60 px-4 py-3 text-sm text-[#1C2434]">
           <span className="flex items-start gap-2">
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#E85040]" />
             <span>{actionSuccess}</span>
           </span>
           <div className="flex flex-wrap gap-3">
             <button
               type="button"
               onClick={onOpenDealsTab}
-              className="text-xs font-bold text-emerald-800 underline hover:text-emerald-950"
+              className="text-xs font-bold text-[#C63D30] underline hover:text-[#1C2434]"
             >
               Discount Deals →
             </button>
             <button
               type="button"
               onClick={onOpenDonationsTab}
-              className="text-xs font-bold text-emerald-800 underline hover:text-emerald-950"
+              className="text-xs font-bold text-[#C63D30] underline hover:text-[#1C2434]"
             >
               Food Bank Donations →
             </button>
@@ -304,7 +304,7 @@ export function ExpiryRiskRadarPanel({
               onClick={() => setFilter(btn.key)}
               className={`rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors ${
                 filter === btn.key
-                  ? 'border-emerald-600 bg-emerald-600 text-white'
+                  ? 'border-[#E85040] bg-[#E85040] text-white'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
               }`}
             >
@@ -391,7 +391,7 @@ export function ExpiryRiskRadarPanel({
                 <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
-                      <Sparkles className="h-3.5 w-3.5 text-emerald-700" />
+                      <Sparkles className="h-3.5 w-3.5 text-[#E85040]" />
                       Sell-Through Risk Insight
                     </span>
                     {item.isEstimatedVelocity && !item.isExpired && (
@@ -424,7 +424,7 @@ export function ExpiryRiskRadarPanel({
                       </div>
                       <div>
                         <span className="text-slate-500">Suggested Markdown</span>
-                        <p className="font-semibold text-emerald-700">
+                        <p className="font-semibold text-[#E85040]">
                           {item.recommendedDiscountPct}% off ({formatBdt(item.suggestedPrice ?? 0)}
                           /{item.product.unit})
                         </p>
@@ -439,7 +439,7 @@ export function ExpiryRiskRadarPanel({
                     {batchQueuedActions.map((act) => (
                       <span
                         key={act.id}
-                        className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800"
+                        className="inline-flex items-center gap-1.5 rounded-full border border-[#E85040]/20 bg-[#FDECE7]/60 px-3 py-1 text-xs font-semibold text-[#C63D30]"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" />
                         {act.action_type === 'markdown_queued'
@@ -491,7 +491,7 @@ export function ExpiryRiskRadarPanel({
                         type="button"
                         disabled={Number(item.batch.available_quantity) <= 0}
                         onClick={() => openActionDraft(item, 'markdown')}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#E85040] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#C63D30] disabled:opacity-50"
                       >
                         <Tag className="h-3.5 w-3.5" />
                         {batchQueuedActions.some((a) => a.action_type === 'markdown_queued')
@@ -504,7 +504,7 @@ export function ExpiryRiskRadarPanel({
                         type="button"
                         disabled={Number(item.batch.available_quantity) <= 0}
                         onClick={() => openActionDraft(item, 'donation')}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-600 bg-white px-3.5 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#E85040] bg-white px-3.5 py-2 text-xs font-semibold text-[#E85040] hover:bg-[#FDECE7]/60 disabled:opacity-50"
                       >
                         <HeartHandshake className="h-3.5 w-3.5" />
                         {batchQueuedActions.some((a) => a.action_type === 'donation_queued')
@@ -519,7 +519,7 @@ export function ExpiryRiskRadarPanel({
                 {isEditingThis && draft && (
                   <form
                     onSubmit={(e) => void handleConfirmAction(e, item)}
-                    className="mt-4 space-y-3 rounded-xl border border-emerald-300 bg-slate-50 p-4 text-xs"
+                    className="mt-4 space-y-3 rounded-xl border border-[#E85040]/30 bg-slate-50 p-4 text-xs"
                   >
                     <div className="flex items-center justify-between">
                       <span className="font-bold text-slate-900">
@@ -589,7 +589,7 @@ export function ExpiryRiskRadarPanel({
                               <span className="block font-medium text-slate-700">
                                 Suggested Price
                               </span>
-                              <p className="mt-2 text-sm font-bold text-emerald-700">
+                              <p className="mt-2 text-sm font-bold text-[#E85040]">
                                 {formatBdt(draftPricePreview ?? 0)} / {item.product.unit}
                               </p>
                             </div>
@@ -622,7 +622,7 @@ export function ExpiryRiskRadarPanel({
                         className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white disabled:opacity-60 ${
                           draft.mode === 'discard'
                             ? 'bg-rose-600 hover:bg-rose-700'
-                            : 'bg-emerald-600 hover:bg-emerald-700'
+                            : 'bg-[#E85040] hover:bg-[#C63D30]'
                         }`}
                       >
                         {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
@@ -677,7 +677,7 @@ export function ExpiryRiskRadarPanel({
                           act.action_type === 'discarded_expired'
                             ? 'bg-rose-100 text-rose-800'
                             : act.action_type === 'markdown_queued'
-                              ? 'bg-emerald-100 text-emerald-800'
+                              ? 'bg-[#FDECE7] text-[#C63D30]'
                               : 'bg-sky-100 text-sky-800'
                         }`}
                       >

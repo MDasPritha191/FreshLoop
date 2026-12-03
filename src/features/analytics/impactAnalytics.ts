@@ -186,7 +186,7 @@ export function computeImpactMetrics(input: ImpactAnalyticsInput): ImpactMetrics
       amountBdt: Number(shopRecoveryRevenueBdt.toFixed(2)),
       amountLabel: 'Recovered',
       sharePct: pct(discountedUnitsRescued),
-      barColorClass: 'bg-emerald-500',
+      barColorClass: 'bg-[#E85040]',
     },
     {
       key: 'food_donations',
